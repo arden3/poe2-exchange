@@ -4,9 +4,11 @@
 
 ## Ranking and historical ranges
 
-The default weighted score allocates 40 points to gross profit per lot, 30 to volume relative to lot size, 20 to persistence and 10 to gold efficiency. Each component except persistence uses a saturating curve x/(x + midpoint). The respective midpoints are 25% of your per-trade cap (minimum one), 60 lots per hour and a profit worth 10% of gold spent at the currency's exchange fee. Fractional gold costs are rounded up separately for each order. Manual sorts rank by the chosen metric alone.
+In **Weighted ranking**, drag the four sliders to recalculate the shortlist, including the suggested quantity. Each slider redistributes the remaining percentage points proportionally. **Reset weights** restores 40/30/20/10 without resetting trading limits. The settings are stored separately per game on this browser.
 
-The raw low and high span the selected window and are scaled to the proposed lot. Persistence counts saved hours whose reported low and high cover both targets for that lot. A saved hour without activity counts as a miss. Missing digests are excluded. Neither sequence nor executable size is known. The pricing model continues to clip outliers independently of the raw display.
+The default weighted score allocates 40 points to gross profit per lot, 30 to volume relative to lot size, 20 to range coverage and 10 to gold efficiency. Each component except range coverage uses a saturating curve x/(x + midpoint). The respective midpoints are 25% of your per-trade cap (minimum one), 60 lots per hour and a profit worth 10% of gold spent at the currency's exchange fee. Fractional gold costs are rounded up separately for each order. Manual sorts rank by the chosen metric alone.
+
+The raw low and high span the selected window and are scaled to the proposed lot. Range coverage counts saved hours whose reported low and high cover both targets for that lot. A saved hour without activity counts as a miss. Missing digests are excluded. Neither sequence nor executable size is known. Even 100% coverage does not establish a persistent spread. Each item shows the range of hourly volume-weighted averages for comparison. The pricing model continues to clip outliers independently of the raw display.
 
 ## Manual updates
 

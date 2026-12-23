@@ -127,8 +127,16 @@
             </select>
           </div>
           <div id="summary" class="muted"></div>
-          <div id="weights" class="muted">
-            Profit 40% · Volume 30% · Persistence 20% · Gold efficiency 10%
+          <section id="weights" aria-label="Ranking weights">
+            <div id="sliders"></div>
+            <div class="row">
+              <span>Other weights adjust to total 100%.</span
+              ><button id="resetWeights" class="link">Reset weights</button>
+            </div>
+          </section>
+          <div class="range-note">
+            Hourly ranges can include isolated trades. Check the live spread
+            before placing orders.
           </div>
           <div class="scroll">
             <table>
@@ -143,12 +151,14 @@
                     Low – high
                   </th>
                   <th>Buy → Sell</th>
-                  <th>Profit</th>
+                  <th title="Hypothetical profit if both orders fill">
+                    Potential
+                  </th>
                   <th>Units/h</th>
                   <th
                     title="Hours covering both price targets divided by all saved hours in the selected window"
                   >
-                    Persistence
+                    Range coverage
                   </th>
                   <th>Gold</th>
                   <th id="eff">c / 1k</th>

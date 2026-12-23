@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  rebalance,
+  validWeights,
   hits,
   markets,
   quote,
@@ -76,4 +78,54 @@ test("separate league selection and fractional acquisition fees", () => {
   assert.equal(digest([m], [], games.poe2.league).length, 0);
   assert.equal(digest([m], [], games.poe1.league).length, 1);
   assert.equal(quote(0, { gold: 1 / 1000 }, 885, 8, 14).gold, 2241);
+});
+test("slider changes preserve the edited value and sum to 100 including endpoints", () => {
+  let values = weights;
+  for (const key of Object.keys(weights)) {
+    for (const amount of [0, 1, 33, 79, 99, 100]) {
+      values = rebalance(values, key, amount);
+      assert.equal(values[key], amount);
+      assert.ok(validWeights(values));
+    }
+  }
+  assert.equal(validWeights({}), false);
+  assert.equal(validWeights({ ...weights, profit: -10 }), false);
+  assert.deepEqual(rebalance(weights, "profit", 70), {
+    profit: 70,
+    volume: 15,
+    persistence: 10,
+    gold: 5,
+  });
+});
+test("custom weights re-rank items without changing price range coverage", () => {
+  const s = {
+    base: 0,
+    share: 100,
+    balance: 10,
+    minProfit: 1,
+    minVolume: 0,
+    gold: 30000,
+    sort: "weighted",
+  };
+  const item = {
+    current: true,
+    coverage: 1,
+    saved: 1,
+    gold: 100,
+    a: [{ l: 1, h: 25 }],
+    price: 10,
+    low: 7,
+  };
+  const list = [
+    { ...item, id: "a", volume: 100, high: 16 },
+    { ...item, id: "b", volume: 5000, high: 12 },
+  ];
+  assert.equal(
+    rank(list, { ...s, mix: rebalance(weights, "profit", 100) })[0].id,
+    "a",
+  );
+  const [first] = rank(list, { ...s, mix: rebalance(weights, "volume", 100) });
+  assert.equal(first.id, "b");
+  assert.equal(first.parts.profit, 0);
+  assert.equal(first.matched, 1);
 });

@@ -88,6 +88,11 @@ export function markets(db, base, span) {
       historyHigh: reported.length
         ? Math.max(...reported.map((p) => p.h))
         : null,
+      averageLow: Math.min(...a.map((p) => p.m)),
+      averageHigh: Math.max(...a.map((p) => p.m)),
+      repeatedBounds:
+        reported.length > 1 &&
+        reported.every((p) => p.l === reported[0].l && p.h === reported[0].h),
       saved: hours.length,
       ...catalog.get(id),
       a,
@@ -120,15 +125,50 @@ export function hits(item, q, buy, sell) {
       count++;
   return count;
 }
-export const weights = { profit: 40, volume: 30, persistence: 20, gold: 10 };
-export function scoreParts(trade, volume, persistence, cap, base) {
+export const weights = Object.freeze({
+  profit: 40,
+  volume: 30,
+  persistence: 20,
+  gold: 10,
+});
+const keys = Object.keys(weights);
+export function validWeights(values) {
+  return (
+    keys.every((k) => Number.isInteger(values?.[k]) && values[k] >= 0) &&
+    keys.reduce((s, k) => s + values[k], 0) === 100
+  );
+}
+// Redistribute the remainder proportionally, preserving whole percentage points.
+export function rebalance(previous, key, amount) {
+  const others = keys.filter((k) => k !== key);
+  const source = previous[key] === 100 ? weights : previous;
+  const result = { ...source, [key]: amount };
+  const fractions = others
+    .map((k) => {
+      const raw = (source[k] * (100 - amount)) / (100 - source[key]);
+      result[k] = Math.floor(raw);
+      return { k, rem: raw - result[k] };
+    })
+    .sort((a, b) => b.rem - a.rem);
+  const left = 100 - keys.reduce((s, k) => s + result[k], 0);
+  for (const { k } of fractions.slice(0, left)) result[k]++;
+  return result;
+}
+export function scoreParts(
+  trade,
+  volume,
+  persistence,
+  cap,
+  base,
+  mix = weights,
+) {
   const saturate = (x, half) => x / (x + half);
   return {
-    profit: weights.profit * saturate(trade.profit, Math.max(1, cap / 4)),
-    volume: weights.volume * saturate(volume / trade.q, 60),
-    persistence: weights.persistence * persistence,
+    profit: mix.profit * saturate(trade.profit, Math.max(1, cap / 4)),
+    volume: mix.volume * saturate(volume / trade.q, 60),
+    persistence: mix.persistence * persistence,
     gold:
-      weights.gold *
+      mix.gold *
       saturate(
         (trade.profit * catalog.get(baseId(base)).gold) / trade.gold,
         0.1,
@@ -137,7 +177,7 @@ export function scoreParts(trade, volume, persistence, cap, base) {
 }
 export function rank(
   items,
-  { base, balance, share, gold, minVolume, minProfit, sort },
+  { base, balance, share, gold, minVolume, minProfit, sort, mix = weights },
 ) {
   const cap = Math.floor((balance * share) / 100);
   const result = [];
@@ -168,7 +208,7 @@ export function rank(
       if (!matched) continue;
       const persistence = matched / item.saved;
       const activity = (60 * q) / item.volume;
-      const parts = scoreParts(trade, item.volume, persistence, cap, base);
+      const parts = scoreParts(trade, item.volume, persistence, cap, base, mix);
       const score =
         sort === "time"
           ? trade.profit / activity
