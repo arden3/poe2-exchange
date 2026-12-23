@@ -15,7 +15,7 @@ body {
   --sub: #576a76;
 }
 .wrap {
-  width: min(1390px, 94%);
+  width: min(1570px, 96%);
   margin: auto;
 }
 header {
@@ -41,13 +41,66 @@ header {
   font-size: 21px;
   letter-spacing: -0.8px;
 }
-.navtag {
+.games {
+  display: flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: #0b1c25;
+  gap: 2px;
+}
+.nav .games a {
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.nav .games a[aria-current] {
+  background: #b6f1df;
+  color: #133a35;
+}
+#summary {
+  padding-bottom: 6px;
+}
+#weights {
+  padding: 0 20px 12px;
+  color: #44635e;
+  font-size: 12px;
+}
+#weights[hidden] + .scroll {
+  margin-top: 10px;
+}
+.persist b {
+  color: #096e60;
+}
+.persist small {
+  display: block;
+  color: #586a73;
   font-size: 11px;
-  border: 1px solid #54717a;
-  border-radius: 5px;
-  padding: 3px 6px;
-  color: #dae6e7;
-  letter-spacing: 1px;
+}
+.range {
+  color: #536771;
+}
+.orders {
+  font-weight: 600;
+}
+td button {
+  max-width: 230px;
+  white-space: normal;
+  line-height: 1.25;
+}
+@media (min-width: 681px) and (max-width: 1400px) {
+  .results td,
+  .results th {
+    padding-inline: 6px;
+  }
+  .results th {
+    font-size: 10px;
+  }
+  .results td {
+    font-size: 13px;
+  }
+  .trend svg {
+    display: none;
+  }
 }
 .league {
   border-left: 1px solid #47606b;
@@ -279,7 +332,7 @@ output {
   font-weight: 600;
 }
 #summary {
-  padding: 9px 20px 16px;
+  padding: 9px 20px 6px;
 }
 .scroll {
   overflow: auto;
@@ -292,7 +345,7 @@ table {
 }
 th,
 td {
-  padding: 0 10px;
+  padding: 0 8px;
   border-block: 1px solid #e8edef;
 }
 th {
@@ -541,8 +594,14 @@ svg {
   .nav b {
     font-size: 17px;
   }
-  .navtag {
+  .nav > a {
     display: none;
+  }
+  .nav .games a {
+    padding: 5px 7px;
+  }
+  #weights {
+    padding: 0 12px 12px;
   }
   .nav button {
     padding: 4px;
@@ -591,8 +650,8 @@ svg {
     display: block;
   }
   thead,
-  td:nth-child(6),
-  td:nth-child(8) {
+  td:nth-child(9),
+  td:nth-child(7) {
     display: none;
   }
   tbody tr {
@@ -628,10 +687,42 @@ svg {
   td:nth-child(3):before {
     content: "×";
   }
-  td:nth-child(4) {
+  td.orders {
+    grid-area: 2/2;
     text-align: left;
   }
-  td:nth-child(7):after {
+  td:nth-child(6) {
+    grid-area: 2/3;
+  }
+  td:nth-child(10) {
+    grid-area: 2/4;
+  }
+  td.range {
+    grid-area: 3/1/4/3;
+    text-align: left;
+    white-space: normal;
+  }
+  td.range:before {
+    content: "Low–high ";
+    font-size: 11px;
+  }
+  td.persist {
+    grid-area: 3/3/4/5;
+  }
+  td.persist small {
+    display: inline;
+    margin-left: 4px;
+  }
+  td.persist:before {
+    content: "Held ";
+    font-size: 11px;
+  }
+  td[colspan] {
+    grid-column: 1/-1;
+    white-space: normal;
+    width: auto;
+  }
+  td:nth-child(10):after {
     content: " /1k";
     font-size: 11px;
   }

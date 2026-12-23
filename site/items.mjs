@@ -1,4 +1,7 @@
-import rows from "./reference.mjs";
+import { GAME } from "./constants.mjs";
+const { default: rows } = await import(
+  GAME === "poe1" ? "./poe1/reference.mjs" : "./reference.mjs"
+);
 export const catalog = new Map(),
   byPath = new Map();
 for (const [name, gold, category, ...paths] of rows) {

@@ -1,22 +1,35 @@
 // Offline build from public factual reference tables. See README for URLs.
 import fs from "node:fs";
 import assert from "node:assert/strict";
-const items = JSON.parse(fs.readFileSync("cache/items.json"));
+const poe1 = process.argv[2] === "poe1";
+const items = JSON.parse(
+  fs.readFileSync(poe1 ? "cache/items1.json" : "cache/items.json"),
+);
 const fees = new Map(
   [
     ...fs
-      .readFileSync("cache/fees.html", "utf8")
-      .matchAll(/>([^<>]+)<\/a><span>(\d+)<\/span>/g),
-  ].map(([, name, g]) => [name, +g]),
+      .readFileSync(poe1 ? "cache/fees1.html" : "cache/fees.html", "utf8")
+      .matchAll(/>([^<>]+)<\/a><span>(\d+(?:\/\d+)?)<\/span>/g),
+  ].map(([, name, g]) => {
+    const [n, d = 1] = g.split("/");
+    return [name, n / d];
+  }),
 );
 const groups = new Map();
 for (const [path, item] of Object.entries(items)) {
   const { name, item_class: kind } = item;
-  if (!fees.has(name) || kind === "QuestItem" || /Quest/.test(path)) continue;
+  if (!fees.has(name) || kind === "QuestItem" || (!poe1 && /Quest/.test(path)))
+    continue;
   assert.ok(!/[<>&"]/.test(name) && fees.get(name) > 0);
   const id = path.split("/").pop();
   let group = kind;
-  if (kind === "SoulCore")
+  if (kind === "DivinationCard") group = "Divination cards";
+  else if (/Scarab/.test(name)) group = "Scarabs";
+  else if (/Fossil|Resonator/.test(name)) group = "Delve";
+  else if (/Oil$/.test(name)) group = "Oils";
+  else if (/Tattoo/.test(name)) group = "Tattoos";
+  else if (/Lifeforce/.test(name)) group = "Harvest";
+  else if (kind === "SoulCore")
     group = /Idol|Talisman/.test(id)
       ? "Idols"
       : /Rune/.test(id)
@@ -41,8 +54,8 @@ const rows = [...groups.values()].sort((a, b) =>
   a[0].localeCompare(b[0], "en"),
 );
 fs.writeFileSync(
-  "site/reference.mjs",
-  "// Generated with build-catalog.mjs from PoE2DB and RePoE.\nexport default [\n" +
+  poe1 ? "site/poe1/reference.mjs" : "site/reference.mjs",
+  "// Generated with build-catalog.mjs from PoEDB or PoE2DB and RePoE.\nexport default [\n" +
     rows.map((r) => JSON.stringify(r)).join(",\n") +
     "\n];\n",
 );

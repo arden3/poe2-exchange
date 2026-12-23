@@ -20,8 +20,11 @@
           <path fill="#67d4ba" d="M35 14 20 23v16l15-9z" />
           <path fill="#172831" d="m18 6 7 4-7 4-7-4z" />
         </svg>
-        <b>Orb Ledger</b><span class="navtag">POE 2</span
-        ><span class="league">Conquerors of Wraeclast · Softcore</span>
+        <b>Orb Ledger</b>
+        <nav class="games" aria-label="Game">
+          <a href="./" aria-current="page">PoE 2</a><a href="poe1/">PoE 1</a>
+        </nav>
+        <span class="league">Conquerors of Wraeclast · Softcore</span>
         <button id="how">Methodology</button
         ><a
           href="https://github.com/arden3/poe2-exchange"
@@ -119,12 +122,16 @@
               <option value="">All categories</option>
             </select>
             <select aria-label="Rank by" id="sort">
+              <option value="weighted">Weighted ranking</option>
               <option value="gold">Gold efficiency</option>
               <option value="time">Turnover proxy</option>
               <option value="profit">Cycle profit</option>
             </select>
           </div>
           <div id="summary" class="muted"></div>
+          <div id="weights" class="muted">
+            Profit 40% · Volume 30% · Persistence 20% · Gold efficiency 10%
+          </div>
           <div class="scroll">
             <table>
               <thead>
@@ -132,11 +139,21 @@
                   <th>#</th>
                   <th>Item</th>
                   <th>Qty</th>
+                  <th
+                    title="Lowest and highest raw GGG ratios over the selected window, multiplied by quantity"
+                  >
+                    Low – high
+                  </th>
                   <th>Buy → Sell</th>
                   <th>Profit</th>
+                  <th>Units/h</th>
+                  <th
+                    title="Hours covering both price targets divided by all saved hours in the selected window"
+                  >
+                    Persistence
+                  </th>
                   <th>Gold</th>
                   <th id="eff">c / 1k</th>
-                  <th>Units/h</th>
                   <th>Trend · 3h</th>
                 </tr>
               </thead>
@@ -144,7 +161,9 @@
             </table>
           </div>
           <div class="foot">
-            <span>Order totals · historical estimates</span
+            <span
+              >Prices for listed quantity · Range coverage does not guarantee
+              fills</span
             ><button class="link" id="browse">Explore all items ↓</button>
           </div>
         </section>

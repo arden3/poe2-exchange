@@ -1,12 +1,18 @@
 # Orb Ledger
 
-[Open the public dashboard](https://arden3.github.io/poe2-exchange/) for Path of Exile 2, Conquerors of Wraeclast softcore.
+[PoE 2 · Conquerors of Wraeclast](https://arden3.github.io/poe2-exchange/) and [PoE 1 · Covens](https://arden3.github.io/poe2-exchange/poe1/) track separate softcore markets. Each game uses its own gold costs, history and saved settings.
+
+## Ranking and historical ranges
+
+The default weighted score allocates 40 points to gross profit per lot, 30 to volume relative to lot size, 20 to persistence and 10 to gold efficiency. Each component except persistence uses a saturating curve x/(x + midpoint). The respective midpoints are 25% of your per-trade cap (minimum one), 60 lots per hour and a profit worth 10% of gold spent at the currency's exchange fee. Fractional gold costs are rounded up separately for each order. Manual sorts rank by the chosen metric alone.
+
+The raw low and high span the selected window and are scaled to the proposed lot. Persistence counts saved hours whose reported low and high cover both targets for that lot. A saved hour without activity counts as a miss. Missing digests are excluded. Neither sequence nor executable size is known. The pricing model continues to clip outliers independently of the raw display.
 
 ## Manual updates
 
-The three update buttons request the last 24 hours, 72 hours, or every completed hour since the first softcore digest on 11 December 2026 at 21:00 UTC. The importer reuses completed hours. Viewing the page, changing filters and selecting history tabs never trigger an import.
+The three update buttons request the last 24 hours, 72 hours, or every completed hour since the selected league start recorded in site/constants.mjs. The importer reuses completed hours. Viewing the page, changing filters and selecting history tabs never trigger an import.
 
-* A repository maintainer can use [Run workflow](https://github.com/arden3/poe2-exchange/actions/workflows/update.yml) on main without entering a token on Pages. Reload after it succeeds.
+* A repository maintainer can use [Run workflow](https://github.com/arden3/poe2-exchange/actions/workflows/update.yml) on main and select the game without entering a token on Pages. Reload after it succeeds.
 * For direct dispatch from the dashboard, Owner access accepts a short-lived fine-grained GitHub token limited to this repository with Actions read/write access. Use it only on the trusted site. It stays in tab memory and goes only to api.github.com. Reload to forget it. Never commit a token. The tab checks progress only after dispatch.
 * The workflow runs tests, imports missing digests, commits the compressed snapshot to main and deploys site/ to Pages. No cron or push triggers. A full backfill may take several minutes. If an hour is not published yet, retry later.
 
@@ -20,12 +26,14 @@ Select **Catalogue** to search by name or filter by category. All items includes
 
 Chaos, Divine and Exalted are first in the list. Other settlement items use “u” for units. Set the balance for each item separately. The shortlist category control limits the top ten to one category without hiding other items in the catalogue.
 
-The importer keeps every pair with positive reported volume for both items from the [GGG public exchange endpoint](https://www.pathofexile.com/developer/docs/reference#currencyexchange). No conversion through another currency is used. Daily gzip files contain rows of two item indices into the manifest's path list, their volumes, the low and high ratios in first-item units per second item, second-item stock bounds and first-item stock bounds. The dashboard inverts prices and exchanges volumes and stock when reading a pair in reverse. If a ratio is missing, the recorded range collapses to the volume ratio.
+The importer keeps every pair with positive reported volume for both items from the [GGG public exchange endpoint](https://www.pathofexile.com/developer/docs/reference#currencyexchange). No conversion through another currency is used. Daily gzip files contain rows of two item indices into the manifest's path list, their volumes, the low and high ratios in first-item units per second item, second-item stock bounds and first-item stock bounds. The dashboard inverts prices and exchanges volumes and stock when reading a pair in reverse. If a ratio is missing, the hour retains its volume but cannot contribute to raw extremes or matching hours.
 
 Gold and display names are a reference snapshot. To refresh them, save [PoE2DB's Currency Exchange list](https://poe2db.tw/us/Currency_Exchange) as cache/fees.html and [RePoE's PoE 2 base items](https://repoe-fork.github.io/poe2/base_items.json) as cache/items.json. Run `node build-catalog.mjs`, review the generated site/reference.mjs and run tests. Item metadata paths with the same exchange name are treated as aliases. Categories and icons are for navigation. A new GGG item without a mapping is shown using its ID but cannot enter the ranking until its fee is known.
 
+For PoE 1 use [PoEDB](https://poedb.tw/us/Currency_Exchange) and [RePoE](https://repoe-fork.github.io/base_items.json) saved as cache/fees1.html and cache/items1.json, then run `node build-catalog.mjs poe1`. Run `node build-pages.mjs` after editing site/index.html to regenerate the second page.
+
 ## Local use
 
-Use Node 20+ and curl. Run `node --test`, optionally `node update.mjs 24` (or 72 or max), then serve site/ with a static HTTP server. The public site's owner controls target the original repository. Forks should change the repository reference in site/app.mjs, update the importer contact and configure Pages for GitHub Actions.
+Use Node 20+ and curl. Run `node --test`, optionally `node update.mjs 24 poe2` (choose 24, 72 or max and poe1 or poe2), then serve site/ with a static HTTP server. The public site's owner controls target the original repository. Forks should change the repository reference in site/app.mjs, update the importer contact and configure Pages for GitHub Actions.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

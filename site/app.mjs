@@ -1,7 +1,7 @@
-import { START, HOUR } from "./constants.mjs";
+import { START, HOUR, GAME } from "./constants.mjs";
 import { catalog, baseId, bases, suffix } from "./items.mjs";
 import { openHistory } from "./history.mjs";
-import { markets, rank, quote } from "./model.mjs";
+import { markets, rank, quote, hits } from "./model.mjs";
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
   workflow = "https://github.com/" + repo + "/actions/workflows/update.yml";
@@ -81,6 +81,11 @@ function plot(item, large = false) {
     : "";
   return `<svg class="${large ? "chart" : ""}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${range}<polyline points="${points("m").join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
+const storageKey = GAME === "poe1" ? "ledger-poe1" : "ledger";
+function bounds(lo, hi, q = 1) {
+  return lo == null ? "—" : fmt(lo * q) + "–" + fmt(hi * q) + unit;
+}
+const pct = (n, total) => fmt(Math.round((n * 1000) / total) / 10) + "%";
 const idList = ["balance", "share", "gold", "minVolume", "minProfit", "base"];
 let amounts = [50, 10, 100],
   historyStore,
@@ -106,7 +111,7 @@ function setupFilters() {
 }
 setupFilters();
 try {
-  const saved = JSON.parse(localStorage.getItem("ledger"));
+  const saved = JSON.parse(localStorage.getItem(storageKey));
   if (saved) {
     for (const id of idList)
       if (Number.isFinite(saved[id])) $(id).value = saved[id];
@@ -120,10 +125,11 @@ function draw() {
   if (!db) return;
   settings = Object.fromEntries(idList.map((id) => [id, Number($(id).value)]));
   settings.sort = $("sort").value;
+  $("weights").hidden = settings.sort !== "weighted";
   amounts[settings.base] = settings.balance;
   try {
     localStorage.setItem(
-      "ledger",
+      storageKey,
       JSON.stringify({
         ...settings,
         amounts,
@@ -135,7 +141,7 @@ function draw() {
   $("percent").textContent = settings.share + "%";
   const cap = Math.floor((settings.balance * settings.share) / 100);
   $("cap").textContent = fmt(cap) + unit + " max per trade";
-  $("eff").textContent = unit + " / 1k gold";
+  $("eff").textContent = unit + " / 1k";
   document.querySelectorAll("[data-view]").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === view);
     b.setAttribute("aria-pressed", b.dataset.view === view);
@@ -162,10 +168,10 @@ function draw() {
     top
       .map(
         (r, i) =>
-          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td>${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td><strong>+${r.profit}${unit}</strong></td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td>${fmt(r.volume)}</td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
+          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td><strong>+${r.profit}${unit}</strong></td><td>${fmt(r.volume)}</td><td class="persist"><b>${pct(r.matched, r.saved)}</b><small>${r.matched}/${r.saved} h</small></td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
       )
       .join("") ||
-    `<tr><td colspan="9">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
+    `<tr><td colspan="11">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
 function explore(reset = true) {
@@ -275,7 +281,7 @@ $("shortCategory").onchange = $("sort").onchange = draw;
 $("reset").onclick = () => {
   amounts = [50, 10, 100];
   $("filters").reset();
-  $("sort").value = "gold";
+  $("sort").value = "weighted";
   $("shortCategory").value = "";
   draw();
 };
@@ -325,12 +331,15 @@ function detail(id) {
   modal(`<div class="label">DIRECT ${catalog.get(baseId(settings.base)).name.toUpperCase()} MARKET</div><h2>${r.name}</h2>
  <p>${r.a.length} active hours · Average price and clipped hourly range</p>${plot(r, true)}
  <div class="row muted"><span>${date(r.a[0].t)}</span><span>${date(p.t)} UTC</span></div>
- <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${fmt(p.l)}–${fmt(p.h)}${unit}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
+ <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours</p>
+ ${r.parts && settings.sort === "weighted" ? `<p>Original score ${r.score.toFixed(1)}/100 · Profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Persistence ${r.parts.persistence.toFixed(1)} · Gold ${r.parts.gold.toFixed(1)}</p>` : ""}
+ <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
  <h3>Check your in-game orders</h3><p>Enter totals for the same quantity on both legs. Historical ranges can include price moves and isolated trades.</p>
  <div class="pair">${field("qty", "Units", r.q || 1)}${field("buy", "Buy (" + unit + ")", r.buy || Math.max(1, Math.ceil(r.low)))}${field("sell", "Sell (" + unit + ")", r.sell || Math.max(1, Math.floor(r.high)))}</div>
  ${field("extra", "Extra gold spent on cancelled orders", 0)}<div id="calc"></div>
- <p class="muted">${r.persistence ? "Original scenario · " + Math.round(100 * r.persistence) + "% of active hours had a comparable or wider relative range. " : ""}Fill times and competing orders are unavailable.</p>`);
+ <p id="hitRate"></p><p class="muted">Both targets must fall within the same hourly range. Trade order and fill times are unknown.</p>`);
   function calc() {
+    $("hitRate").textContent = "";
     const inputs = ["qty", "buy", "sell", "extra"].map($);
     if (inputs.some((x) => !x.value || !x.validity.valid))
       return ($("calc").textContent = "Enter valid whole numbers.");
@@ -339,6 +348,11 @@ function detail(id) {
       catalog.get(id),
       ...inputs.map((x) => +x.value),
     );
+    const n = hits(r, t.q, t.buy, t.sell);
+    $("hitRate").textContent =
+      t.sell > t.buy
+        ? `Persistence · ${n}/${r.saved} hours (${pct(n, r.saved)}) · Observed range for ×${t.q}: ${bounds(r.historyLow, r.historyHigh, t.q)}`
+        : "No positive margin.";
     if (t.gold === null) {
       $("calc").textContent =
         fmt(t.profit) + unit + " profit · Unknown gold cost";
@@ -362,8 +376,10 @@ $("how").onclick = () =>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
 <h3>Order estimates</h3><p>For each hour we divide currency traded by units traded. We limit the low and high ratios to ±35% around that average, then apply their median relative offsets to the median price of the last three hours. Each order moves 10% inside that estimated range, rounded inward to whole orbs.</p>
 <p>We test lots up to 10% of hourly volume (minimum one, maximum 1,000), within your per-trade balance and gold limits. The table shows totals for the entire lot. Each row is a separate alternative.</p>
-<h3>Ranking</h3><p>Gold efficiency is profit per 1,000 gold for both legs. Turnover proxy divides profit by the time needed for the market to trade that quantity at its historical rate. It cannot predict your fill time. Cycle profit uses absolute profit. Each mode weights its score by the fraction of active hours with a wide enough relative range.</p>
-<p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the requested hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
+<h3>Raw history and persistence</h3><p>Low–high shows the lowest and highest reported ratios across the window, scaled to the order quantity. These extremes may be isolated trades days apart. Persistence counts saved hours whose low was at or below your buy and high at or above your sell, regardless of sequence. Hours without trades count as misses. Unavailable digests are excluded.</p>
+<h3>Weighted ranking</h3><p>Profit (40 points), turnover (30), persistence (20) and profit per gold spent (10) are added. Persistence receives its fraction of 20. Other metrics earn their weight times x/(x + midpoint), so extreme values have diminishing returns. Midpoints are a quarter of your trade cap (at least one orb), 60 lots of this size per hour and profit worth 10% of gold spent at the settlement item's gold fee.</p>
+<p>Other sorts use only the chosen metric. Turnover proxy divides profit by the estimated market time to trade this lot. It cannot predict fills. Each proposal needs at least one matching hour.</p>
+<p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the saved hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
 <h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
 async function changeWindow(next, store = historyStore) {
   if (!store) return;
@@ -408,7 +424,7 @@ read().catch(() => {
 });
 function access(span) {
   modal(`<h2>${span ? "Update " + (span === "max" ? "league history" : span + "h") : "Owner access"}</h2>
- <p>Only repository maintainers can publish data. Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a>, select <b>${span || "24"}</b> and reload this page after deployment. No token needed for this option.</p>
+ <p>Only repository maintainers can publish data. Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a>, select <b>${GAME}</b> and <b>${span || "24"}</b> and reload this page after deployment. No token needed for this option.</p>
  <h3>One-click updates in this tab</h3><p>Or use a short-lived <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> restricted to <b>poe2-exchange</b> with Actions read and write. Sent only to GitHub. Kept in memory until reload or disconnect.</p>
  <label>Fine-grained token<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label><button id="connect" class="primary">${span ? "Connect and update" : "Connect"}</button> <button id="clear">Disconnect</button>`);
   $("clear").onclick = () => {
@@ -444,7 +460,10 @@ async function update(span) {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
       },
-      body: JSON.stringify({ ref: "main", inputs: { history: span } }),
+      body: JSON.stringify({
+        ref: "main",
+        inputs: { history: span, game: GAME },
+      }),
     });
     if (!r.ok) {
       token = "";

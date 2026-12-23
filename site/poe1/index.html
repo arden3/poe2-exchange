@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Orb Ledger · PoE 1 Exchange</title>
+    <link rel="icon" href="../orb.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+    <script type="module" src="../app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <svg width="34" height="38" viewBox="0 0 36 40" aria-hidden="true">
+          <path fill="#f6c772" d="M18 0 35 10 18 20 1 10ZM1 14l15 9v16L1 30z" />
+          <path fill="#67d4ba" d="M35 14 20 23v16l15-9z" />
+          <path fill="#172831" d="m18 6 7 4-7 4-7-4z" />
+        </svg>
+        <b>Orb Ledger</b>
+        <nav class="games" aria-label="Game"><a href="../">PoE 2</a><a href="./" aria-current="page">PoE 1</a></nav>
+        <span class="league">Covens · Softcore</span>
+        <button id="how">Methodology</button
+        ><a
+          href="https://github.com/arden3/poe2-exchange"
+          target="_blank"
+          rel="noopener"
+          >GitHub ↗</a
+        >
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <div>
+          <div class="label">CURRENCY EXCHANGE</div>
+          <h1>Flip shortlist</h1>
+          <div id="stamp" role="status">Reading published history…</div>
+        </div>
+        <div class="actions">
+          <div class="sync">
+            <button data-sync="24" class="primary">
+              <span>↻</span> Update 24h</button
+            ><button data-sync="72">Update 72h</button
+            ><button data-sync="max" id="max">Max</button>
+          </div>
+          <div class="right muted">
+            Manual updates only ·
+            <button class="link" id="access">Owner access</button>
+          </div>
+        </div>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <div class="layout">
+        <aside class="card">
+          <div class="row">
+            <h2>Trade limits</h2>
+            <button class="link" id="reset">Reset</button>
+          </div>
+          <form id="filters">
+            <label
+              >Trading currency<select id="base">
+                <option value="0">Chaos Orb</option>
+                <option value="1">Divine Orb</option>
+                <option value="2">Exalted Orb</option>
+              </select></label
+            >
+            <label
+              >Available balance<input
+                type="number"
+                id="balance"
+                min="1"
+                max="1000000"
+                value="50"
+            /></label>
+            <label class="slider"
+              >Per trade <output id="percent"></output
+              ><input type="range" id="share" min="1" max="100" value="20"
+            /></label>
+            <div id="cap"></div>
+            <label
+              >Gold budget per cycle<input
+                type="number"
+                id="gold"
+                min="1"
+                value="30000"
+            /></label>
+            <label
+              >Min. units per hour<input
+                type="number"
+                id="minVolume"
+                min="0"
+                value="30"
+            /></label>
+            <label
+              >Min. profit per cycle<input
+                type="number"
+                id="minProfit"
+                min="1"
+                value="1"
+            /></label>
+          </form>
+          <div class="tip">
+            <strong>Before placing an order</strong>Check both sides in-game.
+            Select any item to test your prices and gold cost.
+          </div>
+        </aside>
+        <section class="card results">
+          <div class="top">
+            <h2>Top 10</h2>
+            <button id="catalogue" class="link">Catalogue</button>
+            <div class="segments" aria-label="Analysis history">
+              <button data-view="24">24h</button
+              ><button data-view="72">72h</button
+              ><button data-view="max">All saved</button>
+            </div>
+            <select id="shortCategory" aria-label="Shortlist category">
+              <option value="">All categories</option>
+            </select>
+            <select aria-label="Rank by" id="sort">
+              <option value="weighted">Weighted ranking</option>
+              <option value="gold">Gold efficiency</option>
+              <option value="time">Turnover proxy</option>
+              <option value="profit">Cycle profit</option>
+            </select>
+          </div>
+          <div id="summary" class="muted"></div>
+          <div id="weights" class="muted">
+            Profit 40% · Volume 30% · Persistence 20% · Gold efficiency 10%
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Item</th>
+                  <th>Qty</th>
+                  <th
+                    title="Lowest and highest raw GGG ratios over the selected window, multiplied by quantity"
+                  >
+                    Low – high
+                  </th>
+                  <th>Buy → Sell</th>
+                  <th>Profit</th>
+                  <th>Units/h</th>
+                  <th
+                    title="Hours covering both price targets divided by all saved hours in the selected window"
+                  >
+                    Persistence
+                  </th>
+                  <th>Gold</th>
+                  <th id="eff">c / 1k</th>
+                  <th>Trend · 3h</th>
+                </tr>
+              </thead>
+              <tbody id="list"></tbody>
+            </table>
+          </div>
+          <div class="foot">
+            <span
+              >Prices for listed quantity · Range coverage does not guarantee
+              fills</span
+            ><button class="link" id="browse">Explore all items ↓</button>
+          </div>
+        </section>
+      </div>
+      <section class="card explorer" id="explorer" hidden>
+        <div class="row">
+          <h2>Exchange catalogue</h2>
+          <select id="category" aria-label="Category">
+            <option value="">All categories</option>
+          </select>
+          <select id="scope" aria-label="Activity">
+            <option value="all">All items</option>
+            <option value="active">Traded anywhere</option>
+            <option value="direct">Direct market</option>
+            <option value="eligible">Eligible flips</option>
+          </select>
+          <input
+            type="search"
+            placeholder="Find an item"
+            aria-label="Find an item"
+            id="search"
+          />
+        </div>
+        <p class="muted" id="count"></p>
+        <div id="all"></div>
+        <div class="pages">
+          <button id="prev">← Previous</button><span id="page"></span
+          ><button id="next">Next →</button>
+        </div>
+      </section>
+      <footer>
+        Based on
+        <a
+          href="https://www.pathofexile.com/developer/docs/reference#currencyexchange"
+          >GGG hourly digests</a
+        >
+        and <a href="https://poedb.tw/us/Currency_Exchange">PoEDB</a> gold costs. This product
+        isn't affiliated with or endorsed by Grinding Gear Games in any way.
+      </footer>
+    </main>
+    <dialog id="dialog">
+      <button aria-label="Close" id="close">×</button>
+      <div id="content"></div>
+    </dialog>
+  </body>
+</html>
