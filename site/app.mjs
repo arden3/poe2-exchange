@@ -1,5 +1,6 @@
 import { START, HOUR } from "./constants.mjs";
-import { catalog } from "./catalog.mjs";
+import { catalog, baseId, bases, suffix } from "./items.mjs";
+import { openHistory } from "./history.mjs";
 import { markets, rank, quote } from "./model.mjs";
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
@@ -8,7 +9,13 @@ const dispatch =
   "https://api.github.com/repos/" +
   repo +
   "/actions/workflows/update.yml/dispatches";
-const fmt = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const fmt = (n) =>
+  n.toLocaleString(
+    "en-US",
+    n && Math.abs(n) < 0.1
+      ? { maximumSignificantDigits: 3 }
+      : { maximumFractionDigits: 2 },
+  );
 const date = (t) =>
   new Date(t * 1000).toLocaleString("en-GB", {
     month: "short",
@@ -36,6 +43,7 @@ function modal(html) {
 }
 $("close").onclick = () => $("dialog").close();
 $("dialog").onclose = () => {
+  $("content").oninput = null;
   $("content").replaceChildren();
 };
 $("dialog").onclick = (e) => {
@@ -74,13 +82,38 @@ function plot(item, large = false) {
   return `<svg class="${large ? "chart" : ""}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${range}<polyline points="${points("m").join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 const idList = ["balance", "share", "gold", "minVolume", "minProfit", "base"];
-let amounts = [50, 10];
+let amounts = [50, 10, 100],
+  historyStore,
+  ranked = [],
+  page = 0,
+  scopeBase,
+  loading = 0;
+function setupFilters() {
+  const entries = [...catalog.values()].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  const group = document.createElement("optgroup");
+  group.label = "Other settlement items";
+  for (const item of entries) {
+    if (!bases.includes(item.id)) bases.push(item.id);
+    const idx = bases.indexOf(item.id);
+    if (idx >= 3) group.append(new Option(item.name, String(idx)));
+  }
+  $("base").append(group);
+  for (const cat of [...new Set(entries.map((x) => x.category))].sort())
+    for (const id of ["category", "shortCategory"])
+      $(id).add(new Option(cat, cat));
+}
+setupFilters();
 try {
   const saved = JSON.parse(localStorage.getItem("ledger"));
   if (saved) {
     for (const id of idList)
       if (Number.isFinite(saved[id])) $(id).value = saved[id];
     amounts = saved.amounts || amounts;
+    amounts[2] ??= 100;
+    if (saved.settlement)
+      $("base").value = String(Math.max(0, bases.indexOf(saved.settlement)));
   }
 } catch {}
 function draw() {
@@ -89,9 +122,16 @@ function draw() {
   settings.sort = $("sort").value;
   amounts[settings.base] = settings.balance;
   try {
-    localStorage.setItem("ledger", JSON.stringify({ ...settings, amounts }));
+    localStorage.setItem(
+      "ledger",
+      JSON.stringify({
+        ...settings,
+        amounts,
+        settlement: baseId(settings.base),
+      }),
+    );
   } catch {}
-  unit = settings.base ? "d" : "c";
+  unit = suffix(settings.base);
   $("percent").textContent = settings.share + "%";
   const cap = Math.floor((settings.balance * settings.share) / 100);
   $("cap").textContent = fmt(cap) + unit + " max per trade";
@@ -100,15 +140,19 @@ function draw() {
     b.classList.toggle("active", b.dataset.view === view);
     b.setAttribute("aria-pressed", b.dataset.view === view);
   });
-  current = markets(db, settings.base, view);
-  const ranked = $("filters").checkValidity()
-    ? rank(current.items, settings)
-    : [];
-  top = ranked.slice(0, 10);
+  if (!current || scopeBase !== settings.base) {
+    current = markets(db, settings.base, view);
+    scopeBase = settings.base;
+  }
+  ranked = $("filters").checkValidity() ? rank(current.items, settings) : [];
+  const filteredRanks = ranked.filter(
+    (r) => !$("shortCategory").value || r.category === $("shortCategory").value,
+  );
+  top = filteredRanks.slice(0, 10);
   $("summary").textContent =
     current.items.length +
-    " tracked markets · " +
-    ranked.length +
+    " direct markets · " +
+    filteredRanks.length +
     " eligible · " +
     current.hours +
     "/" +
@@ -124,54 +168,164 @@ function draw() {
     `<tr><td colspan="9">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
-function explore() {
-  if (!current) return;
+function explore(reset = true) {
+  if (reset) page = 0;
+  if (!current || $("explorer").hidden) return;
+  const query = $("search").value.trim().toLowerCase();
+  const scope = $("scope").value;
+  const active = new Map(current.items.map((item) => [item.id, item]));
+  const eligible = new Map(ranked.map((r, i) => [r.id, i]));
+  const filtered = [...catalog.values()]
+    .filter(
+      (r) =>
+        (!query ||
+          r.name.toLowerCase().includes(query) ||
+          r.id.toLowerCase().includes(query)) &&
+        (!$("category").value || r.category === $("category").value) &&
+        (scope === "all" ||
+          (scope === "active" && current.partners.has(r.id)) ||
+          (scope === "direct" && active.has(r.id)) ||
+          (scope === "eligible" && eligible.has(r.id))),
+    )
+    .sort((a, b) =>
+      scope === "eligible"
+        ? eligible.get(a.id) - eligible.get(b.id)
+        : a.name.localeCompare(b.name),
+    );
+  const per = 24,
+    pages = Math.max(1, Math.ceil(filtered.length / per));
+  page = Math.min(pages - 1, Math.max(0, page));
+  $("count").textContent =
+    filtered.length +
+    " results · " +
+    catalog.size +
+    " catalogue entries · " +
+    current.partners.size +
+    " traded across all pairs · " +
+    (view === "max" ? "All saved" : view + "h") +
+    " · Prices in " +
+    catalog.get(baseId(settings.base)).name;
   $("all").innerHTML =
-    current.items
-      .filter((r) =>
-        r.name.toLowerCase().includes($("search").value.toLowerCase()),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(
-        (r) =>
-          `<button data-id="${r.id}">${icon(r.id)}<span>${r.name}<small>${fmt(r.price)}${unit} · ${fmt(r.volume)}/h ${r.current ? "" : "· inactive"}</small></span></button>`,
-      )
-      .join("") || "No matching tracked items.";
+    filtered
+      .slice(page * per, (page + 1) * per)
+      .map((item) => {
+        const r = active.get(item.id),
+          n = current.partners.get(item.id)?.size || 0;
+        const trade = ranked[eligible.get(item.id)];
+        const label =
+          scope === "eligible" && trade
+            ? "#" +
+              (eligible.get(item.id) + 1) +
+              " · ×" +
+              trade.q +
+              " · " +
+              trade.buy +
+              unit +
+              " → " +
+              trade.sell +
+              unit +
+              " · " +
+              trade.eff.toFixed(2) +
+              unit +
+              "/1k"
+            : r
+              ? fmt(r.price) +
+                unit +
+                " · " +
+                fmt(r.volume) +
+                "/h" +
+                (r.current ? "" : " · inactive")
+              : n
+                ? n + " other markets"
+                : "No trades in window";
+        return `<button data-id="${item.id}">${icon(item.id)}<span>${item.name}<small>${item.category} · ${item.gold ? fmt(item.gold) + " gold" : "Fee unknown"}</small><small>${label}</small></span></button>`;
+      })
+      .join("") || "No items match these filters.";
+  $("prev").disabled = page === 0;
+  $("next").disabled = page === pages - 1;
+  $("page").textContent = page + 1 + " / " + pages;
 }
-$("browse").onclick = () => {
-  $("explorer").hidden = !$("explorer").hidden;
-  if (!$("explorer").hidden) $("search").focus();
-};
-$("search").oninput = explore;
+function showCatalogue() {
+  $("explorer").hidden = false;
+  explore();
+  $("search").focus({ preventScroll: true });
+  $("explorer").scrollIntoView({ block: "start" });
+}
+$("browse").onclick = $("catalogue").onclick = showCatalogue;
+$("search").oninput =
+  $("category").onchange =
+  $("scope").onchange =
+    () => explore();
+for (const [id, delta] of [
+  ["prev", -1],
+  ["next", 1],
+])
+  $(id).onclick = () => {
+    page += delta;
+    explore(false);
+    $("explorer").scrollIntoView({ block: "start" });
+  };
 $("filters").onsubmit = (e) => e.preventDefault();
 $("filters").oninput = (e) => {
-  if (e.target.id === "base") $("balance").value = amounts[+$("base").value];
+  if (e.target.id === "base")
+    $("balance").value = amounts[+$("base").value] ?? 0;
   draw();
 };
-$("sort").onchange = draw;
+$("shortCategory").onchange = $("sort").onchange = draw;
 $("reset").onclick = () => {
-  amounts = [50, 10];
+  amounts = [50, 10, 100];
   $("filters").reset();
   $("sort").value = "gold";
+  $("shortCategory").value = "";
   draw();
 };
 document.querySelectorAll("[data-view]").forEach(
   (b) =>
     (b.onclick = () => {
-      view = b.dataset.view;
-      draw();
+      changeWindow(b.dataset.view);
     }),
 );
 function detail(id) {
+  $("content").oninput = null;
+  const item = catalog.get(id);
   const r =
-      top.find((x) => x.id === id) || current.items.find((x) => x.id === id),
-    p = r.a.at(-1);
+    ranked.find((x) => x.id === id) || current.items.find((x) => x.id === id);
+  const alternatives = [...(current.partners.get(id) || [])]
+    .filter((other) => baseId(settings.base) !== other)
+    .sort((a, b) => bases.indexOf(a) - bases.indexOf(b));
+  function pairs() {
+    if (!alternatives.length) return;
+    const label = document.createElement("label");
+    label.textContent = "Inspect another market";
+    const select = document.createElement("select");
+    select.add(new Option("Choose trading currency…", ""));
+    for (const key of alternatives)
+      select.add(new Option(catalog.get(key).name, key));
+    select.onchange = () => {
+      if (!select.value) return;
+      const idx = bases.indexOf(select.value);
+      $("base").value = String(idx);
+      $("balance").value = amounts[idx] ?? 0;
+      draw();
+      detail(id);
+    };
+    label.append(select);
+    $("content").append(label);
+  }
+  if (!r) {
+    modal(
+      `<h2>${item.name}</h2><p>${item.category} · ${item.gold ? fmt(item.gold) + " gold per item" : "Unknown fee"}</p><p>${alternatives.length ? "No direct pair with this settlement item. Choose a market below." : "No trades reported in this window. Try All saved."}</p>`,
+    );
+    pairs();
+    return;
+  }
+  const p = r.a.at(-1);
   const field = (name, label, v) =>
     `<label>${label}<input type="number" min="${name === "extra" ? 0 : 1}" step="1" id="${name}" value="${v}"></label>`;
-  modal(`<div class="label">DIRECT ${unit === "c" ? "CHAOS" : "DIVINE"} MARKET</div><h2>${r.name}</h2>
+  modal(`<div class="label">DIRECT ${catalog.get(baseId(settings.base)).name.toUpperCase()} MARKET</div><h2>${r.name}</h2>
  <p>${r.a.length} active hours · Average price and clipped hourly range</p>${plot(r, true)}
  <div class="row muted"><span>${date(r.a[0].t)}</span><span>${date(p.t)} UTC</span></div>
- <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${fmt(p.l)}–${fmt(p.h)}${unit}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${fmt(r.goldPerItem ?? catalog.get(id).gold)}</b></span></div>
+ <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${fmt(p.l)}–${fmt(p.h)}${unit}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
  <h3>Check your in-game orders</h3><p>Enter totals for the same quantity on both legs. Historical ranges can include price moves and isolated trades.</p>
  <div class="pair">${field("qty", "Units", r.q || 1)}${field("buy", "Buy (" + unit + ")", r.buy || Math.max(1, Math.ceil(r.low)))}${field("sell", "Sell (" + unit + ")", r.sell || Math.max(1, Math.floor(r.high)))}</div>
  ${field("extra", "Extra gold spent on cancelled orders", 0)}<div id="calc"></div>
@@ -185,20 +339,24 @@ function detail(id) {
       catalog.get(id),
       ...inputs.map((x) => +x.value),
     );
+    if (t.gold === null) {
+      $("calc").textContent =
+        fmt(t.profit) + unit + " profit · Unknown gold cost";
+      return;
+    }
     $("calc").innerHTML =
       `<strong>${fmt(t.profit)}${unit} profit · ${t.eff.toFixed(2)}${unit} / 1k gold</strong><br>${fmt(t.gold)} gold · ${fmt((100 * t.profit) / t.buy)}% ROI ${t.buy > Math.floor((settings.balance * settings.share) / 100) ? "· Above trade cap" : ""} ${t.gold > settings.gold ? "· Above gold budget" : ""}`;
   }
   $("content").oninput = calc;
   calc();
+  pairs();
 }
 for (const el of [$("list"), $("all")])
   el.onclick = (e) => {
     const r = e.target.closest("[data-id]");
     if (r) detail(r.dataset.id);
   };
-$("dialog").addEventListener("close", () => {
-  $("content").oninput = null;
-});
+
 $("how").onclick = () =>
   modal(`<h2>How the shortlist works</h2>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
@@ -206,28 +364,42 @@ $("how").onclick = () =>
 <p>We test lots up to 10% of hourly volume (minimum one, maximum 1,000), within your per-trade balance and gold limits. The table shows totals for the entire lot. Each row is a separate alternative.</p>
 <h3>Ranking</h3><p>Gold efficiency is profit per 1,000 gold for both legs. Turnover proxy divides profit by the time needed for the market to trade that quantity at its historical rate. It cannot predict your fill time. Cycle profit uses absolute profit. Each mode weights its score by the fraction of active hours with a wide enough relative range.</p>
 <p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the requested hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
-<h3>Coverage</h3><p>${catalog.size} named items with mapped gold costs. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
+<h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
+async function changeWindow(next, store = historyStore) {
+  if (!store) return;
+  const seq = ++loading;
+  $("summary").textContent = "Reading saved history…";
+  try {
+    const loaded = await store.windowData(next);
+    if (seq !== loading) return;
+    view = next;
+    db = loaded;
+    current = null;
+    historyStore = store;
+    $("stamp").textContent =
+      "Through " + date(db.end) + " UTC · " + spanText(store.count) + " saved";
+    draw();
+  } catch (e) {
+    if (seq === loading) {
+      message(e.message);
+      if (db) draw();
+      else $("stamp").textContent = "History unavailable";
+    }
+  }
+}
 async function read(version = "") {
-  const r = await fetch("data/history.json.gz" + version, {
-    cache: "no-store",
-  });
-  if (!r.ok) throw Error("History unavailable");
-  const bytes = new Uint8Array(await r.arrayBuffer());
-  const blob = new Blob([bytes]);
-  db = JSON.parse(
-    await new Response(
-      bytes[0] === 31
-        ? blob.stream().pipeThrough(new DecompressionStream("gzip"))
-        : blob,
-    ).text(),
-  );
-  $("stamp").textContent =
-    "Through " +
-    date(db.end) +
-    " UTC · " +
-    spanText(Object.keys(db.hours).length) +
-    " saved";
-  draw();
+  const store = await openHistory(version);
+  for (const [key, item] of catalog)
+    if (!bases.includes(key)) {
+      bases.push(key);
+      $("base").add(new Option(item.name, String(bases.length - 1)));
+    }
+  if (
+    [...catalog.values()].some((x) => !x.gold) &&
+    !$("category").querySelector('[value="Unmapped"]')
+  )
+    $("category").add(new Option("Unmapped", "Unmapped"));
+  await changeWindow(view, store);
 }
 $("max").textContent =
   "Max · " + spanText(Math.floor(Date.now() / 3600000) - START / HOUR);

@@ -63,6 +63,7 @@
               >Trading currency<select id="base">
                 <option value="0">Chaos Orb</option>
                 <option value="1">Divine Orb</option>
+                <option value="2">Exalted Orb</option>
               </select></label
             >
             <label
@@ -108,11 +109,15 @@
         <section class="card results">
           <div class="top">
             <h2>Top 10</h2>
+            <button id="catalogue" class="link">Catalogue</button>
             <div class="segments" aria-label="Analysis history">
               <button data-view="24">24h</button
               ><button data-view="72">72h</button
               ><button data-view="max">All saved</button>
             </div>
+            <select id="shortCategory" aria-label="Shortlist category">
+              <option value="">All categories</option>
+            </select>
             <select aria-label="Rank by" id="sort">
               <option value="gold">Gold efficiency</option>
               <option value="time">Turnover proxy</option>
@@ -146,7 +151,16 @@
       </div>
       <section class="card explorer" id="explorer" hidden>
         <div class="row">
-          <h2>Market explorer</h2>
+          <h2>Exchange catalogue</h2>
+          <select id="category" aria-label="Category">
+            <option value="">All categories</option>
+          </select>
+          <select id="scope" aria-label="Activity">
+            <option value="all">All items</option>
+            <option value="active">Traded anywhere</option>
+            <option value="direct">Direct market</option>
+            <option value="eligible">Eligible flips</option>
+          </select>
           <input
             type="search"
             placeholder="Find an item"
@@ -154,7 +168,12 @@
             id="search"
           />
         </div>
+        <p class="muted" id="count"></p>
         <div id="all"></div>
+        <div class="pages">
+          <button id="prev">← Previous</button><span id="page"></span
+          ><button id="next">Next →</button>
+        </div>
       </section>
       <footer>
         Based on

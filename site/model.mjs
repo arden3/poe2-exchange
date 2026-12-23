@@ -1,4 +1,4 @@
-import { catalog } from "./catalog.mjs";
+import { catalog, baseId } from "./items.mjs";
 import { HOUR, START } from "./constants.mjs";
 export function median(a) {
   if (!a.length) return 0;
@@ -6,14 +6,15 @@ export function median(a) {
   return (s[Math.floor((s.length - 1) / 2)] + s[Math.floor(s.length / 2)]) / 2;
 }
 export function quote(base, item, q, buy, sell, extra = 0) {
-  const gold = item.gold * q + (base ? 800 : 160) * sell + extra;
+  const fee = catalog.get(baseId(base))?.gold;
+  const gold = item.gold && fee ? item.gold * q + fee * sell + extra : null;
   return {
     q,
     buy,
     sell,
     gold,
     profit: sell - buy,
-    eff: ((sell - buy) * 1000) / gold,
+    eff: gold ? ((sell - buy) * 1000) / gold : null,
   };
 }
 export function markets(db, base, span) {
@@ -24,26 +25,40 @@ export function markets(db, base, span) {
     .filter((t) => t >= first && t < db.end)
     .sort((a, b) => a - b);
   const series = new Map();
+  const baseKey = baseId(base);
+  const partners = new Map();
   for (const t of hours)
-    for (const [i, id, v, q, l, h, smin, smax, bmin, bmax] of db.hours[t]) {
-      if (i !== base || !catalog.has(id)) continue;
+    for (const row of db.hours[t]) {
+      const [left, right] = row;
+      const a = db.ids[left],
+        b = db.ids[right];
+      if (a === b) continue;
+      if (!partners.has(a)) partners.set(a, new Set());
+      if (!partners.has(b)) partners.set(b, new Set());
+      partners.get(a).add(b);
+      partners.get(b).add(a);
+      if (a !== baseKey && b !== baseKey) continue;
+      const [id, v, q, l, h, smin, smax, bmin, bmax] = orient(
+        row,
+        a,
+        b,
+        baseKey,
+      );
       if (!series.has(id)) series.set(id, []);
       const m = v / q;
-      series
-        .get(id)
-        .push({
-          t,
-          m,
-          q,
-          l,
-          h,
-          smin,
-          smax,
-          bmin,
-          bmax,
-          lo: Math.max(0.65 * m, Math.min(l, m)),
-          hi: Math.min(1.35 * m, Math.max(h, m)),
-        });
+      series.get(id).push({
+        t,
+        m,
+        q,
+        l,
+        h,
+        smin,
+        smax,
+        bmin,
+        bmax,
+        lo: Math.max(0.65 * m, Math.min(l, m)),
+        hi: Math.min(1.35 * m, Math.max(h, m)),
+      });
     }
   const items = [];
   for (const [id, a] of series) {
@@ -73,7 +88,12 @@ export function markets(db, base, span) {
       current: a.at(-1).t === db.end - HOUR,
     });
   }
-  return { items, count, hours: hours.length };
+  return { items, count, hours: hours.length, partners };
+}
+function orient([, , v, q, l, h, smin, smax, bmin, bmax], a, b, base) {
+  return a === base
+    ? [b, v, q, l, h, smin, smax, bmin, bmax]
+    : [a, q, v, 1 / h, 1 / l, bmin, bmax, smin, smax];
 }
 export function rank(
   items,
@@ -82,7 +102,13 @@ export function rank(
   const cap = Math.floor((balance * share) / 100);
   const result = [];
   for (const item of items) {
-    if (!item.current || item.volume < minVolume || item.coverage < 0.5)
+    if (
+      !item.gold ||
+      !catalog.get(baseId(base))?.gold ||
+      !item.current ||
+      item.volume < minVolume ||
+      item.coverage < 0.5
+    )
       continue;
     let best;
     const max = Math.min(
@@ -110,7 +136,14 @@ export function rank(
             ? trade.profit
             : trade.eff) * persistence;
       if (!best || score > best.score + 1e-8)
-        best = { ...item, ...trade, score, persistence, activity };
+        best = {
+          ...item,
+          ...trade,
+          goldPerItem: item.gold,
+          score,
+          persistence,
+          activity,
+        };
     }
     if (best?.score > 0) result.push(best);
   }

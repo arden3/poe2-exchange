@@ -2,11 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { quote, rank, markets } from "./site/model.mjs";
 import { START, HOUR } from "./site/constants.mjs";
-const db = { end: START + 72 * HOUR, hours: {} };
+const db = {
+  ids: [
+    "CurrencyRerollRare",
+    "CurrencyModValues",
+    "TalismanRabbit",
+    "SoulCoreChaos",
+  ],
+  end: START + 72 * HOUR,
+  hours: {},
+};
 for (let i = 0; i < 72; i++)
   db.hours[START + i * HOUR] = [
-    [0, "TalismanRabbit", 1000, 100, 6, 14],
-    [1, "SoulCoreChaos", 50, 100, 0.3, 0.7],
+    [0, 2, 1000, 100, 6, 14],
+    [1, 3, 50, 100, 0.3, 0.7],
   ];
 const s = {
   balance: 50,
@@ -43,10 +52,10 @@ test("missing current market is excluded", () => {
   delete old.hours[db.end - HOUR];
   assert.deepEqual(rank(markets(old, 0, 24).items, s), []);
 });
-test("a published empty hour counts toward history without adding a price",()=>{
-  const launch=structuredClone(db);
-  launch.hours[START]=[];
-  const result=markets(launch,0,"max");
-  assert.equal(result.hours,72);
-  assert.equal(result.items[0].a.length,71);
+test("a published empty hour counts toward history without adding a price", () => {
+  const launch = structuredClone(db);
+  launch.hours[START] = [];
+  const result = markets(launch, 0, "max");
+  assert.equal(result.hours, 72);
+  assert.equal(result.items[0].a.length, 71);
 });

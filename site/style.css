@@ -247,6 +247,7 @@ output {
   overflow: hidden;
 }
 .top {
+  flex-wrap: wrap;
   padding: 18px 20px 0;
   gap: 18px;
 }
@@ -268,8 +269,12 @@ output {
   background: white;
   box-shadow: 0 1px 3px #18293325;
 }
-.top select {
+.top #shortCategory {
   margin-left: auto;
+  max-width: 180px;
+}
+.top select {
+  margin-left: 0;
   font-size: 13px;
   font-weight: 600;
 }
@@ -366,7 +371,30 @@ td strong {
 footer {
   margin: 24px 0;
 }
+.explorer .row {
+  flex-wrap: wrap;
+}
+.explorer h2 {
+  margin-right: auto;
+}
+.explorer .muted {
+  margin-top: 10px;
+}
+.explorer .pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+}
+.pages button:disabled {
+  cursor: default;
+}
+#all small:last-child {
+  color: var(--teal);
+}
 .explorer {
+  scroll-margin-top: 12px;
   margin-top: 20px;
 }
 #all {
@@ -609,6 +637,18 @@ svg {
   }
   .eff {
     padding: 3px;
+  }
+  .explorer .row > * {
+    width: 100%;
+  }
+  .top #shortCategory {
+    margin: 0;
+    max-width: 46%;
+  }
+  .top select {
+    max-width: 50%;
+    font-size: 12px;
+    padding: 6px;
   }
   .explorer .row {
     flex-wrap: wrap;
