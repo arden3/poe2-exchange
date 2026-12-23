@@ -1,0 +1,53 @@
+name: Update exchange
+on:
+  workflow_dispatch:
+    inputs:
+      history:
+        description: Hours to load (max starts at league launch)
+        type: choice
+        required: true
+        default: '24'
+        options: ['24', '72', 'max']
+concurrency:
+  group: exchange
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: node --test
+      - run: node update.mjs "$WINDOW"
+        env:
+          WINDOW: ${{ inputs.history }}
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add site/data/history.json.gz
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh completed exchange hours'
+            git push
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  publish:
+    needs: update
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
