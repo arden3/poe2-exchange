@@ -1,4 +1,5 @@
 import { catalog, baseId } from "./items.mjs";
+import { reliability } from "./reliability.mjs";
 import { HOUR, START } from "./constants.mjs";
 export function median(a) {
   if (!a.length) return 0;
@@ -126,10 +127,11 @@ export function hits(item, q, buy, sell) {
   return count;
 }
 export const weights = Object.freeze({
-  profit: 40,
-  volume: 30,
-  persistence: 20,
-  gold: 10,
+  profit: 32,
+  volume: 24,
+  persistence: 16,
+  gold: 8,
+  reliability: 20,
 });
 const keys = Object.keys(weights);
 export function validWeights(values) {
@@ -137,6 +139,13 @@ export function validWeights(values) {
     keys.every((k) => Number.isInteger(values?.[k]) && values[k] >= 0) &&
     keys.reduce((s, k) => s + values[k], 0) === 100
   );
+}
+export function restoreWeights(saved) {
+  if (validWeights(saved)) return saved;
+  const legacy = { ...saved, reliability: 0 };
+  if (saved?.reliability === undefined && validWeights(legacy))
+    return rebalance(legacy, "reliability", weights.reliability);
+  return weights;
 }
 // Redistribute the remainder proportionally, preserving whole percentage points.
 export function rebalance(previous, key, amount) {
@@ -161,12 +170,14 @@ export function scoreParts(
   cap,
   base,
   mix = weights,
+  support = 0.5,
 ) {
   const saturate = (x, half) => x / (x + half);
   return {
     profit: mix.profit * saturate(trade.profit, Math.max(1, cap / 4)),
     volume: mix.volume * saturate(volume / trade.q, 60),
     persistence: mix.persistence * persistence,
+    reliability: mix.reliability * support,
     gold:
       mix.gold *
       saturate(
@@ -177,7 +188,18 @@ export function scoreParts(
 }
 export function rank(
   items,
-  { base, balance, share, gold, minVolume, minProfit, sort, mix = weights },
+  {
+    base,
+    balance,
+    share,
+    gold,
+    minVolume,
+    minProfit,
+    sort,
+    mix = weights,
+    checks = {},
+    now = Date.now(),
+  },
 ) {
   const cap = Math.floor((balance * share) / 100);
   const result = [];
@@ -190,6 +212,7 @@ export function rank(
       item.coverage < 0.5
     )
       continue;
+    const validation = reliability(checks[item.id], now);
     let best;
     const max = Math.min(
       1000,
@@ -208,7 +231,15 @@ export function rank(
       if (!matched) continue;
       const persistence = matched / item.saved;
       const activity = (60 * q) / item.volume;
-      const parts = scoreParts(trade, item.volume, persistence, cap, base, mix);
+      const parts = scoreParts(
+        trade,
+        item.volume,
+        persistence,
+        cap,
+        base,
+        mix,
+        validation.value,
+      );
       const score =
         sort === "time"
           ? trade.profit / activity
@@ -216,16 +247,30 @@ export function rank(
             ? trade.eff
             : sort === "profit"
               ? trade.profit
-              : parts.profit + parts.volume + parts.persistence + parts.gold;
+              : parts.profit +
+                parts.volume +
+                parts.persistence +
+                parts.gold +
+                parts.reliability;
+      // At 100% reliability all lots of an item tie. Keep the default lot preference.
+      let tieBreak = 0;
+      if (sort === "weighted" && mix.reliability === 100) {
+        const p = scoreParts(trade, item.volume, persistence, cap, base);
+        tieBreak = p.profit + p.volume + p.persistence + p.gold;
+      }
       if (
         !best ||
         score > best.score + 1e-8 ||
-        (Math.abs(score - best.score) < 1e-8 && persistence > best.persistence)
+        (Math.abs(score - best.score) < 1e-8 &&
+          (tieBreak > best.tieBreak ||
+            (tieBreak === best.tieBreak && persistence > best.persistence)))
       )
         best = {
           ...item,
           ...trade,
           goldPerItem: item.gold,
+          validation,
+          tieBreak,
           score,
           parts,
           matched,
@@ -235,5 +280,8 @@ export function rank(
     }
     if (best?.score > 0) result.push(best);
   }
-  return result.sort((a, b) => b.score - a.score || a.activity - b.activity);
+  return result.sort(
+    (a, b) =>
+      b.score - a.score || b.tieBreak - a.tieBreak || a.activity - b.activity,
+  );
 }

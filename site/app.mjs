@@ -7,9 +7,10 @@ import {
   quote,
   hits,
   weights,
-  validWeights,
+  restoreWeights,
   rebalance,
 } from "./model.mjs";
+import { recentChecks, reliability } from "./reliability.mjs";
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
   workflow = "https://github.com/" + repo + "/actions/workflows/update.yml";
@@ -90,6 +91,14 @@ function plot(item, large = false) {
   return `<svg class="${large ? "chart" : ""}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${range}<polyline points="${points("m").join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 const storageKey = GAME === "poe1" ? "ledger-poe1" : "ledger";
+const checkKey = () => storageKey + "-checks-" + baseId(settings.base);
+function loadChecks() {
+  try {
+    return JSON.parse(localStorage.getItem(checkKey())) || {};
+  } catch {
+    return {};
+  }
+}
 function bounds(lo, hi, q = 1) {
   return lo == null ? "—" : fmt(lo * q) + "–" + fmt(hi * q) + unit;
 }
@@ -106,6 +115,7 @@ const titles = {
   volume: "Volume",
   persistence: "Range coverage",
   gold: "Gold efficiency",
+  reliability: "Spread reliability",
 };
 let mix = weights,
   origin,
@@ -164,7 +174,7 @@ try {
   if (saved) {
     for (const id of idList)
       if (Number.isFinite(saved[id])) $(id).value = saved[id];
-    if (validWeights(saved.mix)) mix = saved.mix;
+    mix = restoreWeights(saved.mix);
     amounts = saved.amounts || amounts;
     amounts[2] ??= 100;
     if (saved.settlement)
@@ -202,7 +212,9 @@ function draw() {
     current = markets(db, settings.base, view);
     scopeBase = settings.base;
   }
-  ranked = $("filters").checkValidity() ? rank(current.items, settings) : [];
+  ranked = $("filters").checkValidity()
+    ? rank(current.items, { ...settings, checks: loadChecks() })
+    : [];
   const filteredRanks = ranked.filter(
     (r) => !$("shortCategory").value || r.category === $("shortCategory").value,
   );
@@ -220,10 +232,10 @@ function draw() {
     top
       .map(
         (r, i) =>
-          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td><strong>+${r.profit}${unit}</strong></td><td>${fmt(r.volume)}</td><td class="persist"><b>${pct(r.matched, r.saved)}</b><small>${r.matched}/${r.saved} h</small></td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
+          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td><strong>+${r.profit}${unit}</strong></td><td>${fmt(r.volume)}</td><td class="persist"><b>${pct(r.matched, r.saved)}</b><small>${r.matched}/${r.saved} h</small></td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td class="reliable">${r.validation.count ? `<b>${pct(r.validation.value, 1)}</b><small>${r.validation.count} check${r.validation.count === 1 ? "" : "s"}</small>` : `<span class="muted">Unchecked</span>`}</td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
       )
       .join("") ||
-    `<tr><td colspan="11">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
+    `<tr><td colspan="12">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
 function explore(reset = true) {
@@ -343,6 +355,64 @@ document.querySelectorAll("[data-view]").forEach(
       changeWindow(b.dataset.view);
     }),
 );
+function verification(item, scenario) {
+  const key = checkKey();
+  const box = $("verification");
+  function refresh(msg = "") {
+    const entries = recentChecks(loadChecks()[item.id]);
+    const result = reliability(entries);
+    const last = entries.at(-1);
+    const target =
+      scenario?.profit > 0 ? (100 * scenario.profit) / scenario.buy : null;
+    box.innerHTML = `<div class="row"><b>Spread reliability</b><strong>${result.count ? pct(result.value, 1) + " · " + result.count + " check" + (result.count === 1 ? "" : "s") : "Unchecked"}</strong></div>
+ ${last ? `<p class="muted">Last check · ${date(last.time / 1000)} UTC · ×${last.qty} · ${fmt(last.observed)}% observed vs ${fmt(last.target)}% suggested</p>` : ""}
+ ${
+   target
+     ? `<p>For ×${scenario.q}, the suggested ${scenario.buy}${unit} → ${scenario.sell}${unit} implies <b>${fmt(target)}%</b>. Compare both live quotes for this quantity. Use (sell − buy) ÷ buy × 100.</p>
+ <div class="check-entry"><label>In-game margin (%)<input type="number" id="observed" min="0" step="any" required placeholder="e.g. 10"></label><button id="record">Save check</button></div>`
+     : "<p>Checks require an eligible suggested order.</p>"
+ }
+ <p class="muted">Saved in this browser for 7 days. A new check replaces the previous one in the same UTC hour.</p>
+ ${last ? '<button id="undo" class="link">Remove last check</button>' : ""}
+ <div role="status" class="check-status">${msg}</div>`;
+    function save(next) {
+      try {
+        const all = loadChecks();
+        all[item.id] = recentChecks(next);
+        localStorage.setItem(key, JSON.stringify(all));
+      } catch {
+        box.querySelector(".check-status").textContent =
+          "Browser storage unavailable. Check not saved.";
+        return;
+      }
+      draw();
+      refresh(
+        next.length > entries.length
+          ? "Saved. Shortlist updated."
+          : "Removed. Shortlist updated.",
+      );
+      if ($("scoreNote"))
+        $("scoreNote").textContent =
+          "The shortlist has been recalculated. Reopen the item for its latest proposal.";
+    }
+    if (target)
+      $("record").onclick = () => {
+        const input = $("observed");
+        if (!input.reportValidity()) return;
+        save([
+          ...entries,
+          {
+            target,
+            qty: scenario.q,
+            observed: input.valueAsNumber,
+            time: Date.now(),
+          },
+        ]);
+      };
+    if (last) $("undo").onclick = () => save(entries.slice(0, -1));
+  }
+  refresh();
+}
 function detail(id) {
   $("content").oninput = null;
   const item = catalog.get(id);
@@ -385,8 +455,8 @@ function detail(id) {
  <div class="row muted"><span>${date(r.a[0].t)}</span><span>${date(p.t)} UTC</span></div>
  <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours<br>Hourly averages per unit · <b>${bounds(r.averageLow, r.averageHigh)}</b></p>
  ${r.repeatedBounds ? "<p><b>Identical extremes in every reported hour.</b> Even a few small trades can set these bounds. The data cannot show how much traded at either price.</p>" : ""}
- ${r.parts && settings.sort === "weighted" ? `<p>Original score ${r.score.toFixed(1)}/100 · Profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Range coverage ${r.parts.persistence.toFixed(1)} · Gold ${r.parts.gold.toFixed(1)}</p>` : ""}
- <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
+ ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Original score ${r.score.toFixed(1)}/100 · Profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Range coverage ${r.parts.persistence.toFixed(1)} · Gold ${r.parts.gold.toFixed(1)} · Reliability ${r.parts.reliability.toFixed(1)}</p>` : ""}
+ <section id="verification"></section><h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
  <h3>Check your in-game orders</h3><p>Enter totals for the same quantity on both legs. Historical ranges can include price moves and isolated trades.</p>
  <div class="pair">${field("qty", "Units", r.q || 1)}${field("buy", "Buy (" + unit + ")", r.buy || Math.max(1, Math.ceil(r.low)))}${field("sell", "Sell (" + unit + ")", r.sell || Math.max(1, Math.floor(r.high)))}</div>
  ${field("extra", "Extra gold spent on cancelled orders", 0)}<div id="calc"></div>
@@ -414,7 +484,10 @@ function detail(id) {
     $("calc").innerHTML =
       `<strong>${fmt(t.profit)}${unit} potential profit · ${t.eff.toFixed(2)}${unit} / 1k gold</strong><br>${fmt(t.gold)} gold · ${fmt((100 * t.profit) / t.buy)}% ROI ${t.buy > Math.floor((settings.balance * settings.share) / 100) ? "· Above trade cap" : ""} ${t.gold > settings.gold ? "· Above gold budget" : ""}`;
   }
-  $("content").oninput = calc;
+  verification(item, r);
+  $("content").oninput = (e) => {
+    if (!e.target.closest("#verification")) calc();
+  };
   calc();
   pairs();
 }
@@ -430,7 +503,8 @@ $("how").onclick = () =>
 <h3>Order estimates</h3><p>For each hour we divide currency traded by units traded. We limit the low and high ratios to ±35% around that average, then apply their median relative offsets to the median price of the last three hours. Each order moves 10% inside that estimated range, rounded inward to whole orbs.</p>
 <p>We test lots up to 10% of hourly volume (minimum one, maximum 1,000), within your per-trade balance and gold limits. The table shows totals for the entire lot. Each row is a separate alternative.</p>
 <h3>Raw history and range coverage</h3><p>Low–high shows the lowest and highest reported ratios across the window, scaled to the order quantity. These extremes may be isolated trades days apart. Coverage counts saved hours whose low was at or below your buy and high at or above your sell, regardless of sequence. Hours without trades count as misses. Unavailable digests are excluded.</p>
-<h3>Weighted ranking</h3><p>Weights default to profit 40%, volume 30%, range coverage 20% and gold efficiency 10%. Drag a slider to rebalance the others. Coverage earns its weight times the fraction of matching hours. Other metrics earn their weight times x/(x + midpoint), so extreme values have diminishing returns. Midpoints are a quarter of your trade cap (at least one orb), 60 lots of this size per hour and profit worth 10% of gold spent at the settlement item's gold fee.</p>
+<h3>Spread reliability</h3><p>Use an item’s Save check button to compare the live margin with the original suggested margin for the same quantity. Each check earns observed ROI divided by suggested ROI, capped at 1. The score is (1 + sum of checks) / (2 + count). This gives unchecked items neutral credit and limits the impact of a single observation.</p><p>Only the latest check per UTC hour counts over seven days, separately for each game and market direction. Checks compare against the proposal at the time, even if the lot size later changes. This is a measure of how closely suggestions matched your quotes, not a fill probability. Repeated price levels carry no penalty.</p>
+<h3>Weighted ranking</h3><p>Weights default to profit 32%, volume 24%, range coverage 16%, gold efficiency 8% and spread reliability 20%. Drag a slider to rebalance the others. Coverage earns its weight times the fraction of matching hours. Profit, volume and gold earn their weight times x/(x + midpoint), so extreme values have diminishing returns. Midpoints are a quarter of your trade cap (at least one orb), 60 lots of this size per hour and profit worth 10% of gold spent at the settlement item's gold fee.</p>
 <p>Other sorts use only the chosen metric. Turnover proxy divides profit by the estimated market time to trade this lot. It cannot predict fills. Each proposal needs at least one matching hour.</p>
 <p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the saved hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
 <h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
