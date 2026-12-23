@@ -8,7 +8,15 @@ In **Weighted ranking**, drag the five sliders to recalculate the shortlist, inc
 
 The default weighted score allocates 32 points to gross profit per lot, 24 to volume relative to lot size, 16 to range coverage, 8 to gold efficiency and 20 to spread reliability. Profit, volume and gold use a saturating curve x/(x + midpoint). The respective midpoints are 25% of your per-trade cap (minimum one), 60 lots per hour and a profit worth 10% of gold spent at the currency's exchange fee. Fractional gold costs are rounded up separately for each order. Manual sorts rank by the chosen metric alone.
 
-**Spread reliability** compares manual in-game checks against the proposal at the time. Open an item and save the gross percentage (sell − buy) / buy × 100 for the suggested quantity. Each check contributes min(1, observed percentage / suggested percentage). The score is (1 + sum of contributions) / (2 + checks), starting at neutral 50% when unchecked. Only the latest check per UTC hour in the last seven days counts, per browser, game, currency and item across history windows. This measures quote agreement, not fills. Set its weight to zero to ignore checks.
+**Spread reliability** uses saved history only. We select a lot with the other ranking factors, then score that fixed quantity to avoid choosing a size based on test results. At 100% reliability the default lot preference breaks ties. Changing the calculator inputs leaves the recommendation and score intact. The selected window supplies the test hours. Up to 24 extra hours of archived data provide training history only.
+
+**40% · Forward test.** For each saved hour we estimate prices for the suggested quantity from the preceding 24 completed hours. We require all 24 digests, at least 12 active hours, activity in the last hour and a lot within the historical volume limit. We skip unprofitable targets and missing ratios. A saved hour without trades is a miss.
+
+**35% · Two-sided support.** We count active test hours when the average was within 5% of a target or beyond it, on that side of the midpoint. Each side reaches full support at one quarter of hours. Their geometric mean adds up to 50 points above neutral, scaled by active hours / (active hours + 4).
+
+**15% · Cross-currency agreement.** For each hour we compare the direct average with the median implied price via Chaos, Divine or Exalted. A difference within 10% counts. This checks the price level only.
+
+**10% · Stock and turnover.** Both peak stocks must cover their respective sale quantities and at least two lots must trade that hour. Peaks can occur at different times. For the forward, cross-currency and stock scores we add two successes and two misses to soften small samples.
 
 The raw low and high span the selected window and are scaled to the proposed lot. Range coverage counts saved hours whose reported low and high cover both targets for that lot. A saved hour without activity counts as a miss. Missing digests are excluded. Neither sequence nor executable size is known. Even 100% coverage does not establish a persistent spread. Each item shows the range of hourly volume-weighted averages for comparison. The pricing model continues to clip outliers independently of the raw display.
 

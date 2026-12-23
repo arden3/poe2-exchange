@@ -1,11 +1,13 @@
 import { catalog, baseId } from "./items.mjs";
-import { reliability } from "./reliability.mjs";
+import {
+  reliability,
+  bridgeRates,
+  boundsFor,
+  median,
+  targets,
+} from "./reliability.mjs";
+export { median };
 import { HOUR, START } from "./constants.mjs";
-export function median(a) {
-  if (!a.length) return 0;
-  const s = [...a].sort((x, y) => x - y);
-  return (s[Math.floor((s.length - 1) / 2)] + s[Math.floor(s.length / 2)]) / 2;
-}
 export function quote(base, item, q, buy, sell, extra = 0) {
   const fee = catalog.get(baseId(base))?.gold;
   const gold =
@@ -24,23 +26,28 @@ export function quote(base, item, q, buy, sell, extra = 0) {
 export function markets(db, base, span) {
   const first = span === "max" ? START : db.end - Number(span) * HOUR;
   const count = (db.end - first) / HOUR;
-  const hours = Object.keys(db.hours)
+  const timeline = Object.keys(db.hours)
     .map(Number)
-    .filter((t) => t >= first && t < db.end)
+    .filter((t) => t >= first - 24 * HOUR && t < db.end)
     .sort((a, b) => a - b);
+  const hours = timeline.filter((t) => t >= first);
   const series = new Map();
   const baseKey = baseId(base);
   const partners = new Map();
-  for (const t of hours)
+  for (const t of timeline) {
+    const indirect =
+      t >= first ? bridgeRates(db.hours[t], db.ids, baseKey) : null;
     for (const row of db.hours[t]) {
       const [left, right] = row;
       const a = db.ids[left],
         b = db.ids[right];
       if (a === b) continue;
-      if (!partners.has(a)) partners.set(a, new Set());
-      if (!partners.has(b)) partners.set(b, new Set());
-      partners.get(a).add(b);
-      partners.get(b).add(a);
+      if (t >= first) {
+        if (!partners.has(a)) partners.set(a, new Set());
+        if (!partners.has(b)) partners.set(b, new Set());
+        partners.get(a).add(b);
+        partners.get(b).add(a);
+      }
       if (a !== baseKey && b !== baseKey) continue;
       const [id, v, q, l, h, smin, smax, bmin, bmax] = orient(
         row,
@@ -54,6 +61,7 @@ export function markets(db, base, span) {
       series.get(id).push({
         t,
         m,
+        indirect: indirect?.(id),
         q,
         l: valid ? l : null,
         h: valid ? h : null,
@@ -65,8 +73,11 @@ export function markets(db, base, span) {
         hi: Math.min(1.35 * m, Math.max(valid ? h : m, m)),
       });
     }
+  }
   const items = [];
-  for (const [id, a] of series) {
+  for (const [id, history] of series) {
+    const a = history.filter((p) => p.t >= first);
+    if (!a.length) continue;
     const recent = a.filter((p) => p.t >= db.end - 3 * HOUR),
       prior = a.filter(
         (p) => p.t < db.end - 3 * HOUR && p.t >= db.end - 6 * HOUR,
@@ -75,8 +86,7 @@ export function markets(db, base, span) {
     const price = avg(recent) || a.at(-1).m;
     const trend =
       prior.length && recent.length ? (price / avg(prior) - 1) * 100 : null;
-    const low = price * median(a.map((p) => p.lo / p.m)),
-      high = price * median(a.map((p) => p.hi / p.m));
+    const { low, high } = boundsFor(a, price);
     const volume = Math.min(
       median(a.map((p) => p.q)),
       median(recent.map((p) => p.q)),
@@ -97,6 +107,9 @@ export function markets(db, base, span) {
       saved: hours.length,
       ...catalog.get(id),
       a,
+      history,
+      timeline,
+      first,
       price,
       trend,
       low,
@@ -188,18 +201,7 @@ export function scoreParts(
 }
 export function rank(
   items,
-  {
-    base,
-    balance,
-    share,
-    gold,
-    minVolume,
-    minProfit,
-    sort,
-    mix = weights,
-    checks = {},
-    now = Date.now(),
-  },
+  { base, balance, share, gold, minVolume, minProfit, sort, mix = weights },
 ) {
   const cap = Math.floor((balance * share) / 100);
   const result = [];
@@ -212,7 +214,7 @@ export function rank(
       item.coverage < 0.5
     )
       continue;
-    const validation = reliability(checks[item.id], now);
+
     let best;
     const max = Math.min(
       1000,
@@ -221,9 +223,7 @@ export function rank(
     );
     for (let q = 1; q <= max; q++) {
       // Improve both bounds by at least 10% of the modelled gap.
-      const step = (item.high - item.low) * 0.1;
-      const b = Math.ceil(q * (item.low + step)),
-        s = Math.floor(q * (item.high - step));
+      const [b, s] = targets(item, q);
       if (b > cap || b <= 0 || s - b < Math.max(1, minProfit)) continue;
       const trade = quote(base, item, q, b, s);
       if (trade.gold > gold) continue;
@@ -238,7 +238,7 @@ export function rank(
         cap,
         base,
         mix,
-        validation.value,
+        0,
       );
       const score =
         sort === "time"
@@ -269,7 +269,6 @@ export function rank(
           ...item,
           ...trade,
           goldPerItem: item.gold,
-          validation,
           tieBreak,
           score,
           parts,
@@ -278,7 +277,13 @@ export function rank(
           activity,
         };
     }
-    if (best?.score > 0) result.push(best);
+    if (best) {
+      // Pick a lot before testing it to avoid optimizing the quantity on past outcomes.
+      best.validation = reliability(item, best.q, best.sell);
+      best.parts.reliability = mix.reliability * best.validation.value;
+      if (sort === "weighted") best.score += best.parts.reliability;
+      if (best.score > 0) result.push(best);
+    }
   }
   return result.sort(
     (a, b) =>
