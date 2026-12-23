@@ -69,12 +69,12 @@ async function load(t) {
   }
 }
 for (let t = end - HOUR; t >= start; t -= HOUR) {
-  if (db.hours[t]?.length) continue;
+  if (Array.isArray(db.hours[t])) continue;
   console.log(new Date(t * 1000).toISOString());
   const rows = await load(t);
-  if (rows?.length) db.hours[t] = rows;
-  else if (t === end - HOUR)
-    throw Error("Latest digest unavailable. Retry later.");
+  if (!rows) throw Error("Latest digest unavailable. Retry later.");
+  // Published hours can have stock but no completed direct trades at launch.
+  db.hours[t] = rows;
   await wait(1100);
 }
 db.end = end;

@@ -43,3 +43,10 @@ test("missing current market is excluded", () => {
   delete old.hours[db.end - HOUR];
   assert.deepEqual(rank(markets(old, 0, 24).items, s), []);
 });
+test("a published empty hour counts toward history without adding a price",()=>{
+  const launch=structuredClone(db);
+  launch.hours[START]=[];
+  const result=markets(launch,0,"max");
+  assert.equal(result.hours,72);
+  assert.equal(result.items[0].a.length,71);
+});
