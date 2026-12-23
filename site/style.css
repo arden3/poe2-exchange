@@ -588,6 +588,9 @@ svg {
     grid-column: 2/4;
     white-space: normal;
   }
+  td:first-child {
+    text-align: left;
+  }
   td:last-child {
     grid-area: 1/4;
   }

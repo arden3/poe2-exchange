@@ -25,8 +25,7 @@ let db,
   top,
   token = "",
   unit,
-  settings,
-  pending;
+  settings;
 function message(msg) {
   $("notice").hidden = !msg;
   $("notice").textContent = msg;
@@ -38,7 +37,6 @@ function modal(html) {
 $("close").onclick = () => $("dialog").close();
 $("dialog").onclose = () => {
   $("content").replaceChildren();
-  pending = null;
 };
 $("dialog").onclick = (e) => {
   if (e.target === $("dialog")) $("dialog").close();
@@ -209,8 +207,10 @@ $("how").onclick = () =>
 <h3>Ranking</h3><p>Gold efficiency is profit per 1,000 gold for both legs. Turnover proxy divides profit by the time needed for the market to trade that quantity at its historical rate. It cannot predict your fill time. Cycle profit uses absolute profit. Each mode weights its score by the fraction of active hours with a wide enough relative range.</p>
 <p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the requested hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
 <h3>Coverage</h3><p>${catalog.size} named items with mapped gold costs. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
-async function read() {
-  const r = await fetch("data/history.json.gz", { cache: "no-store" });
+async function read(version = "") {
+  const r = await fetch("data/history.json.gz" + version, {
+    cache: "no-store",
+  });
   if (!r.ok) throw Error("History unavailable");
   const bytes = new Uint8Array(await r.arrayBuffer());
   const blob = new Blob([bytes]);
@@ -235,7 +235,6 @@ read().catch(() => {
   $("stamp").textContent = "Unable to load saved history. Please reload.";
 });
 function access(span) {
-  pending = span;
   modal(`<h2>${span ? "Update " + (span === "max" ? "league history" : span + "h") : "Owner access"}</h2>
  <p>Only repository maintainers can publish data. Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a>, select <b>${span || "24"}</b> and reload this page after deployment. No token needed for this option.</p>
  <h3>One-click updates in this tab</h3><p>Or use a short-lived <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> restricted to <b>poe2-exchange</b> with Actions read and write. Sent only to GitHub. Kept in memory until reload or disconnect.</p>
@@ -247,8 +246,12 @@ function access(span) {
   };
   $("connect").onclick = () => {
     const k = $("key").value.trim();
-    if (!k.startsWith("github_pat_"))
-      return $("key").reportValidity() && $("key").focus();
+    $("key").setCustomValidity(
+      k.startsWith("github_pat_")
+        ? ""
+        : "Use a fine-grained token for this repository.",
+    );
+    if (!$("key").reportValidity()) return;
     token = k;
     $("key").value = "";
     $("dialog").close();
@@ -260,12 +263,14 @@ $("access").onclick = () => access();
 async function update(span) {
   if (!token) return access(span);
   syncButtons.forEach((b) => (b.disabled = true));
+  message("Requesting manual update…");
   try {
     const r = await fetch(dispatch, {
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
         Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2026-03-10",
       },
       body: JSON.stringify({ ref: "main", inputs: { history: span } }),
     });
@@ -275,15 +280,56 @@ async function update(span) {
         "GitHub declined the update (" + r.status + "). Check owner access.",
       );
     }
+    const runId = r.status === 204 ? null : (await r.json()).workflow_run_id;
     message(
-      "Update requested. Follow progress in GitHub Actions and reload after deployment.",
+      runId
+        ? "Updating saved history… "
+        : "Update requested. Reload after deployment.",
     );
     const a = document.createElement("a");
-    a.href = workflow;
+    a.href = runId
+      ? "https://github.com/" + repo + "/actions/runs/" + runId
+      : workflow;
     a.textContent = " View run ↗";
     a.target = "_blank";
     a.rel = "noopener";
     $("notice").append(a);
+    if (!runId) return;
+    // Only follow this explicit request. No background exchange updates.
+    for (let i = 0; i < 360; i++) {
+      await new Promise((done) => setTimeout(done, 15000));
+      const status = await fetch(
+        "https://api.github.com/repos/" + repo + "/actions/runs/" + runId,
+        {
+          cache: "no-store",
+          headers: token ? { Authorization: "Bearer " + token } : {},
+        },
+      );
+      if (!status.ok) break;
+      const run = await status.json();
+      $("notice").firstChild.textContent =
+        "Manual update · " +
+        run.status.replaceAll("_", " ") +
+        " · " +
+        Math.round(((i + 1) / 4) * 10) / 10 +
+        " min ";
+      if (run.status !== "completed") continue;
+      if (run.conclusion !== "success") {
+        $("notice").firstChild.textContent =
+          "Update " + run.conclusion + ". Previous data retained. ";
+        return;
+      }
+      view = span;
+      await read("?run=" + runId);
+      message(
+        "Update complete. Viewing " +
+          (span === "max" ? "all saved history" : span + " hours") +
+          ".",
+      );
+      return;
+    }
+    $("notice").firstChild.textContent =
+      "Check the workflow for progress and reload after deployment. ";
   } catch (e) {
     message(e.message);
   } finally {
