@@ -90,8 +90,15 @@ export function markets(db, base, span) {
     const { low, high } = boundsFor(a, price);
     const latest = a.at(-1);
     const current = latest.t === db.end - HOUR;
+    const day = a.filter((p) => p.t >= db.end - 24 * HOUR).map((p) => p.m);
     const reported = a.filter((p) => p.l !== null);
     items.push({
+      latestVWAP: current ? latest.m : null,
+      dayVWAP: {
+        hours: day.length,
+        low: day.length ? Math.min(...day) : null,
+        high: day.length ? Math.max(...day) : null,
+      },
       historyLow: reported.length
         ? Math.min(...reported.map((p) => p.l))
         : null,

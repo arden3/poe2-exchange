@@ -114,13 +114,17 @@ header {
 @media (min-width: 681px) and (max-width: 1170px) {
   .results td,
   .results th {
-    padding-inline: 4px;
+    padding-inline: 3px;
   }
 }
 @media (max-width: 680px) {
   #sliders {
     grid-template-columns: 1fr;
   }
+}
+.vwap {
+  font-weight: 600;
+  color: #234550;
 }
 .latest strong {
   color: #096e60;
@@ -698,8 +702,8 @@ svg {
     display: block;
   }
   thead,
-  td:nth-child(9),
-  td:nth-child(8) {
+  td:nth-child(10),
+  td:nth-child(9) {
     display: none;
   }
   tbody tr {
@@ -739,10 +743,10 @@ svg {
     grid-area: 2/2;
     text-align: left;
   }
-  td:nth-child(6) {
+  td.latest {
     grid-area: 2/3;
   }
-  td:nth-child(10) {
+  td:nth-child(11) {
     grid-area: 2/4;
   }
   td.range {
@@ -751,7 +755,15 @@ svg {
     white-space: normal;
   }
   td.range:before {
-    content: "Low–high ";
+    content: "Low–high / unit ";
+    font-size: 11px;
+  }
+  td.vwap {
+    grid-area: 4/1/5/5;
+    text-align: left;
+  }
+  td.vwap:before {
+    content: "Latest VWAP / unit ";
     font-size: 11px;
   }
   td.historical {
@@ -770,7 +782,7 @@ svg {
     white-space: normal;
     width: auto;
   }
-  td:nth-child(10):after {
+  td:nth-child(11):after {
     content: " /1k";
     font-size: 11px;
   }

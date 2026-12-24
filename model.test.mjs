@@ -25,6 +25,31 @@ const s = {
   minVolume: 30,
   base: 0,
 };
+test("VWAP and raw prices stay per unit across lots and windows", () => {
+  const sample = structuredClone(db);
+  sample.hours[db.end - 25 * HOUR] = [[0, 2, 5000, 100, 4, 55]];
+  sample.hours[db.end - 2 * HOUR] = [];
+  sample.hours[db.end - HOUR] = [[0, 2, 13631, 1495, 5, 35 / 3]];
+  for (const span of [24, 72, "max"]) {
+    const [item] = markets(sample, 0, span).items;
+    assert.equal(item.latestVWAP, 13631 / 1495);
+    assert.deepEqual(item.dayVWAP, { low: 13631 / 1495, high: 10, hours: 23 });
+    const [r] = rank([item], { ...s, balance: 300 });
+    assert.equal(r.q, 9);
+    assert.equal(r.historyLow, span === 24 ? 5 : 4);
+    assert.equal(r.historyHigh, span === 24 ? 14 : 55);
+    assert.equal(r.latestVWAP, item.latestVWAP);
+  }
+  const [inverse] = markets(sample, "TalismanRabbit", 24).items;
+  assert.equal(inverse.latestVWAP, 1495 / 13631);
+});
+test("missing hours never borrow a stale VWAP", () => {
+  const sample = structuredClone(db);
+  for (let i = 1; i <= 24; i++) sample.hours[db.end - i * HOUR] = [];
+  const [item] = markets(sample, 0, 72).items;
+  assert.equal(item.latestVWAP, null);
+  assert.deepEqual(item.dayVWAP, { low: null, high: null, hours: 0 });
+});
 test("windows, cap, costs and filters", () => {
   const m = markets(db, 0, 24);
   assert.equal(m.hours, 24);

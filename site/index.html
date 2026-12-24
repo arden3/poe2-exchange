@@ -137,8 +137,9 @@
             </div>
           </section>
           <div class="range-note">
-            Ranking uses the latest saved hour only. These estimates can lag
-            live quotes. History buttons change comparisons only.
+            Low–high and VWAP are per unit. Orders and profit are lot totals.
+            The ranking models the latest saved hour’s range. Actual spreads can
+            be much narrower.
           </div>
           <div class="scroll">
             <table>
@@ -148,15 +149,20 @@
                   <th>Item</th>
                   <th>Qty</th>
                   <th
-                    title="Lowest and highest raw GGG ratios over the selected window, multiplied by quantity"
+                    title="Lowest and highest reported prices per unit over the selected history window"
                   >
-                    Low – high
+                    Low–high<br />/ unit
+                  </th>
+                  <th
+                    title="Volume-weighted average price per unit in the latest saved hour. Select the item to see the range of the last 24 hourly averages."
+                  >
+                    Latest VWAP<br />/ unit
                   </th>
                   <th>Buy → Sell</th>
                   <th
                     title="Estimated profit and ROI for this lot from the latest saved hour"
                   >
-                    Latest profit
+                    Model profit
                   </th>
                   <th
                     title="Previous model for the same lot over the selected history window. Excluded from ranking."
@@ -173,7 +179,7 @@
             </table>
           </div>
           <div class="foot">
-            <span>Prices for listed quantity · Verify both sides in-game</span
+            <span>Verify both sides in-game before trading</span
             ><button class="link" id="browse">Explore all items ↓</button>
           </div>
         </section>

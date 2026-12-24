@@ -10,6 +10,8 @@ The three sliders default to 50% latest hour profit, 38% volume and 12% gold eff
 
 Orders clip the latest hour’s low and high to ±35% of its volume-weighted average, move 10% inside each end and round inward to whole units. We test lots up to 10% of that hour’s volume (minimum one, maximum 1,000). The budget, minimum volume, gold and profit limits apply. Missing ranges never fall back to older prices.
 
+**Low–high / unit** reports the selected window’s raw extremes for one item. **Latest VWAP / unit** divides settlement currency traded by item units traded during the final saved hour. Item details show the range of hourly volume-weighted averages over the trailing 24 hours, counting only observed hours. That range describes price movement. It cannot identify simultaneous bids and asks. Buy, sell and profit figures are totals for the proposed lot.
+
 **Historical profit** applies the old median relative offsets across the selected window to the median of the last three hourly averages. It uses the same lot, clipping, rounding and inward adjustments. A dash means no positive spread. The history window controls this comparison, raw extremes, trends, charts and catalogue history only. The order calculator shows range coverage for context.
 
 ## Manual updates

@@ -86,8 +86,8 @@ function plot(item, large = false) {
   return `<svg class="${large ? "chart" : ""}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${range}<polyline points="${points("m").join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 const storageKey = GAME === "poe1" ? "ledger-poe1" : "ledger";
-function bounds(lo, hi, q = 1) {
-  return lo == null ? "—" : fmt(lo * q) + "–" + fmt(hi * q) + unit;
+function bounds(lo, hi) {
+  return lo == null ? "—" : fmt(lo) + "–" + fmt(hi) + unit;
 }
 const pct = (n, total) => fmt(Math.round((n * 1000) / total) / 10) + "%";
 const idList = ["balance", "share", "gold", "minVolume", "minProfit", "base"];
@@ -215,10 +215,10 @@ function draw() {
     top
       .map(
         (r, i) =>
-          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td class="latest"><strong>+${r.profit}${unit}</strong><small>${pct(r.profit, r.buy)}</small></td><td class="historical" title="Same quantity · ${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit}">${r.historyOrder.profit ? `+${r.historyOrder.profit}${unit}<small>${pct(r.historyOrder.profit, r.historyOrder.buy)}</small>` : "—"}</td><td>${fmt(r.volume)}</td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
+          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range">${bounds(r.historyLow, r.historyHigh)}</td><td class="vwap" title="24h hourly VWAP range per unit · ${bounds(r.dayVWAP.low, r.dayVWAP.high)} · ${r.dayVWAP.hours}/24 hours">${fmt(r.latestVWAP)}${unit}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td class="latest"><strong>+${r.profit}${unit}</strong><small>${pct(r.profit, r.buy)}</small></td><td class="historical" title="Same quantity · ${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit}">${r.historyOrder.profit ? `+${r.historyOrder.profit}${unit}<small>${pct(r.historyOrder.profit, r.historyOrder.buy)}</small>` : "—"}</td><td>${fmt(r.volume)}</td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
       )
       .join("") ||
-    `<tr><td colspan="11">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
+    `<tr><td colspan="12">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
 function explore(reset = true) {
@@ -378,7 +378,9 @@ function detail(id) {
   modal(`<div class="label">DIRECT ${catalog.get(baseId(settings.base)).name.toUpperCase()} MARKET</div><h2>${r.name}</h2>
  <p>${r.a.length} active hours · Average price and clipped hourly range</p>${plot(r, true)}
  <div class="row muted"><span>${date(r.a[0].t)}</span><span>${date(p.t)} UTC</span></div>
- <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours<br>Hourly averages per unit · <b>${bounds(r.averageLow, r.averageHigh)}</b></p>
+ <p><b>Latest hourly VWAP / unit · ${r.latestVWAP === null ? "No trades" : fmt(r.latestVWAP) + unit}</b><br>24h hourly VWAP range / unit · ${bounds(r.dayVWAP.low, r.dayVWAP.high)} (${r.dayVWAP.hours}/24 active hours)</p>
+ <p class="muted">This range shows how the average traded price moved. It cannot measure the gap between simultaneous buy and sell orders.</p>
+ <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours${view === "24" ? "" : `<br>Selected window VWAP range / unit · <b>${bounds(r.averageLow, r.averageHigh)}</b>`}</p>
  ${r.repeatedBounds ? "<p><b>Identical extremes in every reported hour.</b> Even a few small trades can set these bounds. The data cannot show how much traded at either price.</p>" : ""}
  ${r.parts ? `<p><b>Latest hour · ×${r.q}</b> · ${r.buy}${unit} → ${r.sell}${unit} · +${r.profit}${unit} (${pct(r.profit, r.buy)})<br><b>Historical profit · ${view === "max" ? "All saved" : view + "h"}</b> · ${r.historyOrder.profit ? `${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit} · +${r.historyOrder.profit}${unit} (${pct(r.historyOrder.profit, r.historyOrder.buy)})` : "No positive spread at this quantity"} · Comparison only</p>` : ""}
  ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Score ${r.score.toFixed(1)}/100 · Latest hour profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Gold efficiency ${r.parts.gold.toFixed(1)}</p>` : ""}
@@ -400,7 +402,7 @@ function detail(id) {
     const n = hits(r, t.q, t.buy, t.sell);
     $("hitRate").textContent =
       t.sell > t.buy
-        ? `Range coverage · ${n}/${r.saved} hours (${pct(n, r.saved)}) · Observed range for ×${t.q}: ${bounds(r.historyLow, r.historyHigh, t.q)}`
+        ? `Range coverage · ${n}/${r.saved} hours (${pct(n, r.saved)}) · Raw range / unit · ${bounds(r.historyLow, r.historyHigh)}`
         : "No positive margin.";
     if (t.gold === null) {
       $("calc").textContent =
@@ -423,6 +425,7 @@ for (const el of [$("list"), $("all")])
 $("how").onclick = () =>
   modal(`<h2>How the shortlist works</h2>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
+<h3>Prices per unit</h3><p>Low–high uses raw extremes from the selected history window. Latest VWAP divides total settlement currency traded by total item units traded in the final saved hour. Item details show the lowest and highest hourly VWAP in the last 24 hours, skipping missing or inactive hours. These comparisons do not affect ranking.</p>
 <h3>Latest saved hour</h3><p>All rankings use the final saved hour alone. We divide currency traded by units traded, clip that hour’s low and high to ±35% around this average and move 10% inside each end of the resulting range. We round inward to whole orbs. Missing or flat ranges give no proposal. The timestamp shows the actual saved interval, which can be stale.</p>
 <p>We test quantities up to 10% of that hour’s units traded (minimum one, maximum 1,000), within your balance and gold limits. Profit is the sell total minus the buy total. ROI divides profit by the buy total. Gold efficiency is this profit per 1,000 gold.</p>
 <h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Historical figures, trends and range coverage never change eligibility, lot size or rank.</p>
