@@ -13,10 +13,7 @@ import {
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
   workflow = "https://github.com/" + repo + "/actions/workflows/update.yml";
-const dispatch =
-  "https://api.github.com/repos/" +
-  repo +
-  "/actions/workflows/update.yml/dispatches";
+import { owner, canRemember } from "./owner-session.mjs";
 const fmt = (n) =>
   n.toLocaleString(
     "en-US",
@@ -38,7 +35,6 @@ let db,
   view = "24",
   current,
   top,
-  token = "",
   unit,
   settings;
 function message(msg) {
@@ -479,56 +475,98 @@ $("max").textContent =
 read().catch(() => {
   $("stamp").textContent = "Unable to load saved history. Please reload.";
 });
-function access(span) {
+let expiryTimer;
+function showOwner(state) {
+  clearTimeout(expiryTimer);
+  $("access").textContent = state.expires ? "Owner connected" : "Owner access";
+  if (state.expires)
+    expiryTimer = setTimeout(
+      () => showOwner({}),
+      Math.max(0, state.expires - Date.now()),
+    );
+}
+const restoreOwner = () =>
+  owner({ action: "state" })
+    .then(showOwner)
+    .catch(() => showOwner({}));
+let restored = restoreOwner();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) restored = restoreOwner();
+});
+window.addEventListener("pagehide", () => {
+  if ($("key")) $("key").value = "";
+});
+async function access(span) {
+  await restored;
+  const state = await owner({ action: "state" });
+  showOwner(state);
+  if (state.expires) {
+    modal(
+      `<h2>Owner access</h2><p>${state.remembered ? "Remembered for both games in this tab" : "Connected for this page only"}. Expires by ${new Date(state.expires).toLocaleTimeString()}. GitHub checks permissions when you update.</p><button id="clear">Disconnect</button>`,
+    );
+    $("clear").onclick = async () => {
+      try {
+        showOwner(await owner({ action: "clear" }));
+        message("Disconnected.");
+      } catch (e) {
+        message(e.message);
+      }
+      $("dialog").close();
+    };
+    return;
+  }
   modal(`<h2>${span ? "Update " + (span === "max" ? "league history" : span + "h") : "Owner access"}</h2>
- <p>Only repository maintainers can publish data. Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a>, select <b>${GAME}</b> and <b>${span || "24"}</b> and reload this page after deployment. No token needed for this option.</p>
- <h3>One-click updates in this tab</h3><p>Or use a short-lived <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> restricted to <b>poe2-exchange</b> with Actions read and write. Sent only to GitHub. Kept in memory until reload or disconnect.</p>
- <label>Fine-grained token<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label><button id="connect" class="primary">${span ? "Connect and update" : "Connect"}</button> <button id="clear">Disconnect</button>`);
-  $("clear").onclick = () => {
-    token = "";
-    $("dialog").close();
-    message("Disconnected.");
-  };
-  $("connect").onclick = () => {
-    const k = $("key").value.trim();
+ <p>Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a> for a token-free update. Select <b>${GAME}</b> and <b>${span || "24"}</b>, then reload after deployment.</p>
+ <h3>One-click updates</h3><p>Use a short-lived <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> restricted to <b>poe2-exchange</b> with Actions read and write.</p>
+ <label>Fine-grained token<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+ ${canRemember() ? '<label class="remember"><input type="checkbox" id="remember"> Remember in this tab for up to 8 hours</label><p>Refresh or switch games in this tab. The token stays in memory and goes only to GitHub. Your browser may end the session early. Use only on a trusted device. Disconnect to forget it.</p>' : "<p>This browser supports page-only access.</p>"}
+ <p class="muted">By default, reloading or switching games clears access.</p>
+ <button id="connect" class="primary">${span ? "Connect and update" : "Connect"}</button>`);
+  $("connect").onclick = async () => {
+    const key = $("key").value.trim();
     $("key").setCustomValidity(
-      k.startsWith("github_pat_")
+      /^github_pat_[a-zA-Z0-9_]+$/.test(key)
         ? ""
         : "Use a fine-grained token for this repository.",
     );
     if (!$("key").reportValidity()) return;
-    token = k;
+    const remember = !!$("remember")?.checked;
     $("key").value = "";
     $("dialog").close();
-    if (span) update(span);
-    else message("Token in memory. Access is checked when you update.");
+    try {
+      const result = await owner({ action: "connect", key, remember });
+      showOwner(result);
+      if (span) update(span);
+      else
+        message(
+          remember
+            ? "Owner session enabled for both games in this tab."
+            : "Connected for this page only.",
+        );
+    } catch (e) {
+      message(e.message);
+    }
   };
 }
-$("access").onclick = () => access();
+$("access").onclick = () => access().catch((e) => message(e.message));
 async function update(span) {
-  if (!token) return access(span);
   syncButtons.forEach((b) => (b.disabled = true));
-  message("Requesting manual update…");
   try {
-    const r = await fetch(dispatch, {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + token,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2026-03-10",
-      },
-      body: JSON.stringify({
-        ref: "main",
-        inputs: { history: span, game: GAME },
-      }),
-    });
-    if (!r.ok) {
-      token = "";
+    await restored;
+    message("Requesting manual update…");
+    const result = await owner({ action: "dispatch", game: GAME, span });
+    showOwner(result);
+    if (result.error)
       throw Error(
-        "GitHub declined the update (" + r.status + "). Check owner access.",
+        "GitHub declined the update (" +
+          result.error +
+          "). Check owner access.",
       );
+    if (!result.expires) {
+      message("");
+      return await access(span);
     }
-    const runId = r.status === 204 ? null : (await r.json()).workflow_run_id;
+    const { runId } = result;
     message(
       runId
         ? "Updating saved history… "
@@ -546,15 +584,9 @@ async function update(span) {
     // Only follow this explicit request. No background exchange updates.
     for (let i = 0; i < 360; i++) {
       await new Promise((done) => setTimeout(done, 15000));
-      const status = await fetch(
-        "https://api.github.com/repos/" + repo + "/actions/runs/" + runId,
-        {
-          cache: "no-store",
-          headers: token ? { Authorization: "Bearer " + token } : {},
-        },
-      );
-      if (!status.ok) break;
-      const run = await status.json();
+      const run = await owner({ action: "status", runId });
+      if (!run.expires || !a.isConnected) return;
+      if (run.error) break;
       $("notice").firstChild.textContent =
         "Manual update · " +
         run.status.replaceAll("_", " ") +
@@ -576,8 +608,9 @@ async function update(span) {
       );
       return;
     }
-    $("notice").firstChild.textContent =
-      "Check the workflow for progress and reload after deployment. ";
+    if ($("notice").firstChild)
+      $("notice").firstChild.textContent =
+        "Check the workflow for progress and reload after deployment. ";
   } catch (e) {
     message(e.message);
   } finally {

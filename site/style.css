@@ -536,6 +536,19 @@ dialog p {
   margin: 10px 0;
   color: #475964;
 }
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  cursor: pointer;
+}
+.remember input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--teal);
+}
 dialog .primary {
   margin-top: 16px;
 }
