@@ -123,7 +123,7 @@
               <option value="weighted">Weighted ranking</option>
               <option value="gold">Gold efficiency</option>
               <option value="time">Turnover proxy</option>
-              <option value="profit">Cycle profit</option>
+              <option value="profit">Latest hour profit</option>
             </select>
           </div>
           <div id="summary" class="muted"></div>
@@ -135,8 +135,8 @@
             </div>
           </section>
           <div class="range-note">
-            Select an item for the reliability breakdown. Hourly ranges can
-            include isolated trades. Verify both quotes in-game.
+            Ranking uses the latest saved hour only. These estimates can lag
+            live quotes. History buttons change comparisons only.
           </div>
           <div class="scroll">
             <table>
@@ -151,22 +151,19 @@
                     Low – high
                   </th>
                   <th>Buy → Sell</th>
-                  <th title="Hypothetical profit if both orders fill">
-                    Potential
+                  <th
+                    title="Estimated profit and ROI for this lot from the latest saved hour"
+                  >
+                    Latest profit
+                  </th>
+                  <th
+                    title="Previous model for the same lot over the selected history window. Excluded from ranking."
+                  >
+                    Historical profit
                   </th>
                   <th>Units/h</th>
-                  <th
-                    title="Hours covering both price targets divided by all saved hours in the selected window"
-                  >
-                    Range coverage
-                  </th>
                   <th>Gold</th>
                   <th id="eff">c / 1k</th>
-                  <th
-                    title="Historical support for the suggested lot. Select the item for evidence and component scores."
-                  >
-                    Reliability
-                  </th>
                   <th>Trend · 3h</th>
                 </tr>
               </thead>
@@ -174,9 +171,7 @@
             </table>
           </div>
           <div class="foot">
-            <span
-              >Prices for listed quantity · Range coverage does not guarantee
-              fills</span
+            <span>Prices for listed quantity · Verify both sides in-game</span
             ><button class="link" id="browse">Explore all items ↓</button>
           </div>
         </section>

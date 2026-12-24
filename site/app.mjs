@@ -102,11 +102,9 @@ let amounts = [50, 10, 100],
   scopeBase,
   loading = 0;
 const titles = {
-  profit: "Profit",
+  profit: "Latest hour profit",
   volume: "Volume",
-  persistence: "Range coverage",
   gold: "Gold efficiency",
-  reliability: "Spread reliability",
 };
 let mix = weights,
   origin,
@@ -221,10 +219,10 @@ function draw() {
     top
       .map(
         (r, i) =>
-          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td><strong>+${r.profit}${unit}</strong></td><td>${fmt(r.volume)}</td><td class="persist"><b>${pct(r.matched, r.saved)}</b><small>${r.matched}/${r.saved} h</small></td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td class="reliable"><b>${pct(r.validation.value, 1)}</b><small>${!r.validation.count ? "No tests" : !r.validation.buySide && !r.validation.sellSide ? "0 sides near" : !r.validation.buySide || !r.validation.sellSide ? "1 side near" : r.validation.count + " tests"}</small></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
+          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range" title="Per unit: ${bounds(r.historyLow, r.historyHigh)}">${bounds(r.historyLow, r.historyHigh, r.q)}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td class="latest"><strong>+${r.profit}${unit}</strong><small>${pct(r.profit, r.buy)}</small></td><td class="historical" title="Same quantity · ${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit}">${r.historyOrder.profit ? `+${r.historyOrder.profit}${unit}<small>${pct(r.historyOrder.profit, r.historyOrder.buy)}</small>` : "—"}</td><td>${fmt(r.volume)}</td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
       )
       .join("") ||
-    `<tr><td colspan="12">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
+    `<tr><td colspan="11">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
 function explore(reset = true) {
@@ -288,7 +286,7 @@ function explore(reset = true) {
               unit +
               "/1k"
             : r
-              ? fmt(r.price) +
+              ? fmt(r.a.at(-1).m) +
                 unit +
                 " · " +
                 fmt(r.volume) +
@@ -344,19 +342,6 @@ document.querySelectorAll("[data-view]").forEach(
       changeWindow(b.dataset.view);
     }),
 );
-function breakdown(r) {
-  const v = r.validation;
-  if (!v)
-    return '<p class="muted">Spread reliability requires an eligible suggested order.</p>';
-  const line = (title, weight, value, n, desc) =>
-    `<div class="evidence"><div class="row"><b>${title} · ${weight}%</b><strong>${pct(value, 1)}</strong></div><small>${n ? desc : "No comparable hours · neutral"}</small></div>`;
-  return `<section id="verification"><div class="row"><b>Spread reliability · ×${r.q}</b><strong>${pct(v.value, 1)}</strong></div>
- ${line("Forward test", 40, v.forward, v.count, `${v.hits}/${v.count} next-hour ranges covered both projected targets.`)}
- ${line("Two-sided support", 35, v.support, v.active, `Hourly averages near or beyond each target · Buy ${v.buySide}/${v.active} · Sell ${v.sellSide}/${v.active}. ${v.buySide && v.sellSide ? "" : "No two-sided bonus."}`)}
- ${line("Cross-currency agreement", 15, v.cross, v.paired, `${v.agree}/${v.paired} hours within 10% of the direct average via other currencies.`)}
- ${line("Stock and turnover", 10, v.depth, v.stock, `${v.enough}/${v.stock} hours with sufficient peak stock and at least two lots traded.`)}
- <p class="muted">Historical evidence for the original proposal. Small samples lean toward 50%. This cannot establish a live spread or fill probability.</p></section>`;
-}
 function detail(id) {
   $("content").oninput = null;
   const item = catalog.get(id);
@@ -399,8 +384,9 @@ function detail(id) {
  <div class="row muted"><span>${date(r.a[0].t)}</span><span>${date(p.t)} UTC</span></div>
  <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours<br>Hourly averages per unit · <b>${bounds(r.averageLow, r.averageHigh)}</b></p>
  ${r.repeatedBounds ? "<p><b>Identical extremes in every reported hour.</b> Even a few small trades can set these bounds. The data cannot show how much traded at either price.</p>" : ""}
- ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Original score ${r.score.toFixed(1)}/100 · Profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Range coverage ${r.parts.persistence.toFixed(1)} · Gold ${r.parts.gold.toFixed(1)} · Reliability ${r.parts.reliability.toFixed(1)}</p>` : ""}
- ${breakdown(r)}<h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
+ ${r.parts ? `<p><b>Latest hour · ×${r.q}</b> · ${r.buy}${unit} → ${r.sell}${unit} · +${r.profit}${unit} (${pct(r.profit, r.buy)})<br><b>Historical profit · ${view === "max" ? "All saved" : view + "h"}</b> · ${r.historyOrder.profit ? `${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit} · +${r.historyOrder.profit}${unit} (${pct(r.historyOrder.profit, r.historyOrder.buy)})` : "No positive spread at this quantity"} · Comparison only</p>` : ""}
+ ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Score ${r.score.toFixed(1)}/100 · Latest hour profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Gold efficiency ${r.parts.gold.toFixed(1)}</p>` : ""}
+ <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
  <h3>Check your in-game orders</h3><p>Enter totals for the same quantity on both legs. Historical ranges can include price moves and isolated trades.</p>
  <div class="pair">${field("qty", "Units", r.q || 1)}${field("buy", "Buy (" + unit + ")", r.buy || Math.max(1, Math.ceil(r.low)))}${field("sell", "Sell (" + unit + ")", r.sell || Math.max(1, Math.floor(r.high)))}</div>
  ${field("extra", "Extra gold spent on cancelled orders", 0)}<div id="calc"></div>
@@ -441,17 +427,10 @@ for (const el of [$("list"), $("all")])
 $("how").onclick = () =>
   modal(`<h2>How the shortlist works</h2>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
-<h3>Order estimates</h3><p>For each hour we divide currency traded by units traded. We limit the low and high ratios to ±35% around that average, then apply their median relative offsets to the median price of the last three hours. Each order moves 10% inside that estimated range, rounded inward to whole orbs.</p>
-<p>We test lots up to 10% of hourly volume (minimum one, maximum 1,000), within your per-trade balance and gold limits. The table shows totals for the entire lot. Each row is a separate alternative.</p>
-<h3>Raw history and range coverage</h3><p>Low–high shows the lowest and highest reported ratios across the window, scaled to the order quantity. These extremes may be isolated trades days apart. Coverage counts saved hours whose low was at or below your buy and high at or above your sell, regardless of sequence. Hours without trades count as misses. Unavailable digests are excluded.</p>
-<h3>Spread reliability</h3><p>We choose a lot using the other factors, then test that quantity against saved history. “0 sides near” means no tested hourly average approached either target. The score cannot tell whether both quotes coexisted or how much traded at either price. Missing evidence starts at 50%. The calculator below an item’s breakdown does not change the original score.</p>
-<p><b>40% · Forward test.</b> For each saved hour we estimate prices for the suggested quantity from the preceding 24 completed hours. We require all 24 digests, at least 12 active hours, activity in the last hour and a lot within the historical volume limit. We skip unprofitable targets and missing ratios. A saved hour without trades is a miss.</p>
-<p><b>35% · Two-sided support.</b> We count active test hours when the average was within 5% of a target or beyond it, on that side of the midpoint. Each side reaches full support at one quarter of hours. Their geometric mean adds up to 50 points above neutral, scaled by active hours / (active hours + 4).</p>
-<p><b>15% · Cross-currency agreement.</b> For each hour we compare the direct average with the median implied price via Chaos, Divine or Exalted. A difference within 10% counts. This checks the price level only.</p>
-<p><b>10% · Stock and turnover.</b> Both peak stocks must cover their respective sale quantities and at least two lots must trade that hour. Peaks can occur at different times. For the forward, cross-currency and stock scores we add two successes and two misses to soften small samples.</p>
-<h3>Weighted ranking</h3><p>Weights default to profit 32%, volume 24%, range coverage 16%, gold efficiency 8% and spread reliability 20%. Drag a slider to rebalance the others. Coverage earns its weight times the fraction of matching hours. Profit, volume and gold earn their weight times x/(x + midpoint), so extreme values have diminishing returns. Midpoints are a quarter of your trade cap (at least one orb), 60 lots of this size per hour and profit worth 10% of gold spent at the settlement item's gold fee.</p>
-<p>Other sorts use only the chosen metric. Turnover proxy divides profit by the estimated market time to trade this lot. It cannot predict fills. Each proposal needs at least one matching hour.</p>
-<p>Units/h uses the lower of the recent three-hour and selected-window medians. Items need activity in the latest saved hour and at least half the saved hours. Trend compares the last three hourly averages with the prior three using medians. No volatility penalty.</p>
+<h3>Latest saved hour</h3><p>All rankings use the final saved hour alone. We divide currency traded by units traded, clip that hour’s low and high to ±35% around this average and move 10% inside each end of the resulting range. We round inward to whole orbs. Missing or flat ranges give no proposal. The timestamp shows the actual saved interval, which can be stale.</p>
+<p>We test quantities up to 10% of that hour’s units traded (minimum one, maximum 1,000), within your balance and gold limits. Profit is the sell total minus the buy total. ROI divides profit by the buy total. Gold efficiency is this profit per 1,000 gold.</p>
+<h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Historical figures, trends and range coverage never change eligibility, lot size or rank.</p>
+<h3>Weighted ranking</h3><p>Defaults are 50% latest hour profit, 38% volume and 12% gold efficiency. Each earns its weight times x/(x + midpoint). Midpoints are a quarter of your trade cap (at least one orb), 60 lots per hour and profit worth 10% of gold spent at the settlement item's gold fee. Other sorts use only the chosen metric. Turnover divides profit by the time implied by hourly volume.</p>
 <h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
 async function changeWindow(next, store = historyStore) {
   if (!store) return;
@@ -465,7 +444,13 @@ async function changeWindow(next, store = historyStore) {
     current = null;
     historyStore = store;
     $("stamp").textContent =
-      "Through " + date(db.end) + " UTC · " + spanText(store.count) + " saved";
+      "Ranked hour · " +
+      date(db.end - HOUR) +
+      " – " +
+      date(db.end) +
+      " UTC · " +
+      spanText(store.count) +
+      " saved";
     draw();
   } catch (e) {
     if (seq === loading) {

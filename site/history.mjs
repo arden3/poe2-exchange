@@ -21,7 +21,7 @@ export async function openHistory(version = "") {
     const first = view === "max" ? START : index.end - Number(view) * HOUR;
     const hours = {};
     const relevant = Object.entries(index.hours).filter(
-      ([t]) => t >= first - 24 * HOUR && t < index.end,
+      ([t]) => t >= first && t < index.end,
     );
     await Promise.all(
       [...new Set(relevant.map(([, day]) => day))].map(async (day) => {
