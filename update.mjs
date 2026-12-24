@@ -10,7 +10,8 @@ if (!Object.hasOwn(games, game)) throw Error("Choose poe1 or poe2");
 const { start: START, league, root, realm } = games[game];
 fs.mkdirSync(root, { recursive: true });
 const span = process.argv[2];
-if (!["24", "72", "max"].includes(span)) throw Error("Choose 24, 72 or max");
+if (!["24", "72", "168", "max"].includes(span))
+  throw Error("Choose 24, 72, 168 or max");
 const end = Math.floor(Date.now() / 3600000) * HOUR;
 const start =
   span === "max" ? START : Math.max(START, end - Number(span) * HOUR);

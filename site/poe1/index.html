@@ -60,6 +60,7 @@
             <button class="link" id="reset">Reset</button>
           </div>
           <form id="filters">
+            <label>Pricing model<select id="model"></select></label>
             <label
               >Trading currency<select id="base">
                 <option value="0">Chaos Orb</option>
@@ -123,7 +124,7 @@
               <option value="weighted">Weighted ranking</option>
               <option value="gold">Gold efficiency</option>
               <option value="time">Turnover proxy</option>
-              <option value="profit">Latest hour profit</option>
+              <option value="profit">Model profit</option>
             </select>
           </div>
           <div id="summary" class="muted"></div>
@@ -136,8 +137,8 @@
           </section>
           <div class="range-note">
             Low–high and VWAP are per unit. Orders and profit are lot totals.
-            The ranking models the latest saved hour’s range. Actual spreads can
-            be much narrower.
+            Agreement counts top-ten appearances across the 3h, 5h and baseline
+            models. Check live quotes before trading.
           </div>
           <div class="scroll">
             <table>
@@ -158,7 +159,7 @@
                   </th>
                   <th>Buy → Sell</th>
                   <th
-                    title="Estimated profit and ROI for this lot from the latest saved hour"
+                    title="Estimated profit and ROI for this lot under the selected model"
                   >
                     Model profit
                   </th>
@@ -170,6 +171,11 @@
                   <th>Units/h</th>
                   <th>Gold</th>
                   <th id="eff">c / 1k</th>
+                  <th
+                    title="Top-ten appearances across 3h, 5h and baseline under your current filters. Select an item to compare all four ranks."
+                  >
+                    Model<br />agreement
+                  </th>
                   <th>Trend · 3h</th>
                 </tr>
               </thead>

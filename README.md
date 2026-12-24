@@ -4,11 +4,23 @@
 
 ## Ranking and historical ranges
 
-The shortlist uses only the last saved completed hour. The timestamp is UTC and may be stale. GGG reports executed ranges without simultaneous bid and ask quotes. Verify both sides in-game.
+The **Pricing model** selector defaults to **3h detrended**. Each game remembers its selection separately. Every proposal requires trades in the latest saved hour.
 
-The three sliders default to 50% latest hour profit, 38% volume and 12% gold efficiency. Older settings retain the proportions of these factors, rounded to whole points. Each score component uses x/(x + midpoint). The midpoints are a quarter of the per-trade cap (minimum one), 60 lots per hour and profit worth 10% of gold spent at the settlement currency’s fee. Other sorts use only the selected metric.
+**3h detrended** (default) and **5h detrended** compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.
 
-Orders clip the latest hour’s low and high to ±35% of its volume-weighted average, move 10% inside each end and round inward to whole units. We test lots up to 10% of that hour’s volume (minimum one, maximum 1,000). The budget, minimum volume, gold and profit limits apply. Missing ranges never fall back to older prices.
+**6-day baseline** takes the median 3h detrended width from the six preceding 24-hour blocks, excluding the latest day. At least three valid blocks are required. **Latest hourly extremes** clips the last hour’s reported range to ±35% around its VWAP.
+
+All models move 10% inside each end, rounding inward to whole orbs. These are price variation estimates. They cannot establish a live bid–ask spread. The history tabs only change comparisons and charts.
+
+**Model agreement** counts one point each for a top-ten place in the 3h, 5h and baseline lists under the same sort, category, limits and weights. The latest extremes list is shown separately. Agreement does not affect scores. The models share data and may choose different lots.
+
+The price models read up to 168 hours of saved data independently of the 24h, 72h and All saved display windows. To backfill a week locally use `node update.mjs 168 poe1` or `node update.mjs 168 poe2`. The dashboard does not initiate a backfill when switching models.
+
+The timestamp is UTC and may be stale. GGG reports executed ranges without simultaneous bid and ask quotes. Verify both sides in-game.
+
+The three sliders default to 50% model profit, 38% volume and 12% gold efficiency. Older settings retain the proportions of these factors, rounded to whole points. Each score component uses x/(x + midpoint). The midpoints are a quarter of the per-trade cap (minimum one), 60 lots per hour and profit worth 10% of gold spent at the settlement currency’s fee. Other sorts use only the selected metric.
+
+We test lots up to 10% of that hour’s volume (minimum one, maximum 1,000). The budget, minimum volume, gold and profit limits apply. Missing model inputs never fall back to a different model.
 
 **Low–high / unit** reports the selected window’s raw extremes for one item. **Latest VWAP / unit** divides settlement currency traded by item units traded during the final saved hour. Item details show the range of hourly volume-weighted averages over the trailing 24 hours, counting only observed hours. That range describes price movement. It cannot identify simultaneous bids and asks. Buy, sell and profit figures are totals for the proposed lot.
 

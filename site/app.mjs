@@ -3,13 +3,14 @@ import { catalog, baseId, bases, suffix } from "./items.mjs";
 import { openHistory } from "./history.mjs";
 import {
   markets,
-  rank,
   quote,
   hits,
   weights,
   restoreWeights,
   rebalance,
 } from "./model.mjs";
+import { labels, prepareModels, compare } from "./models.mjs";
+let comparison;
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
   workflow = "https://github.com/" + repo + "/actions/workflows/update.yml";
@@ -98,7 +99,7 @@ let amounts = [50, 10, 100],
   scopeBase,
   loading = 0;
 const titles = {
-  profit: "Latest hour profit",
+  profit: "Model profit",
   volume: "Volume",
   gold: "Gold efficiency",
 };
@@ -121,6 +122,8 @@ function resetWeights() {
   draw();
 }
 function setupFilters() {
+  for (const [key, name] of Object.entries(labels))
+    $("model").add(new Option(name, key, key === "three", key === "three"));
   for (const [key, title] of Object.entries(titles)) {
     const label = document.createElement("label");
     label.innerHTML = `${title}<output id="out-${key}"></output><input type="range" min="0" max="100" step="1" aria-label="${title} weight" id="w-${key}">`;
@@ -159,6 +162,7 @@ try {
   if (saved) {
     for (const id of idList)
       if (Number.isFinite(saved[id])) $(id).value = saved[id];
+    if (Object.hasOwn(labels, saved.model)) $("model").value = saved.model;
     mix = restoreWeights(saved.mix);
     amounts = saved.amounts || amounts;
     amounts[2] ??= 100;
@@ -171,6 +175,7 @@ function draw() {
   if (!db) return;
   settings = Object.fromEntries(idList.map((id) => [id, Number($(id).value)]));
   settings.sort = $("sort").value;
+  settings.model = $("model").value;
   settings.mix = mix;
   $("weights").hidden = settings.sort !== "weighted";
   amounts[settings.base] = settings.balance;
@@ -195,14 +200,20 @@ function draw() {
   });
   if (!current || scopeBase !== settings.base) {
     current = markets(db, settings.base, view);
+    current.models = prepareModels(db, settings.base, current.items);
     scopeBase = settings.base;
   }
-  ranked = $("filters").checkValidity() ? rank(current.items, settings) : [];
+  comparison = $("filters").checkValidity()
+    ? compare(current.models, settings, $("shortCategory").value)
+    : null;
+  ranked = comparison?.ranked ?? [];
   const filteredRanks = ranked.filter(
     (r) => !$("shortCategory").value || r.category === $("shortCategory").value,
   );
   top = filteredRanks.slice(0, 10);
   $("summary").textContent =
+    labels[settings.model] +
+    " · " +
     current.items.length +
     " direct markets · " +
     filteredRanks.length +
@@ -215,10 +226,15 @@ function draw() {
     top
       .map(
         (r, i) =>
-          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range">${bounds(r.historyLow, r.historyHigh)}</td><td class="vwap" title="24h hourly VWAP range per unit · ${bounds(r.dayVWAP.low, r.dayVWAP.high)} · ${r.dayVWAP.hours}/24 hours">${fmt(r.latestVWAP)}${unit}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td class="latest"><strong>+${r.profit}${unit}</strong><small>${pct(r.profit, r.buy)}</small></td><td class="historical" title="Same quantity · ${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit}">${r.historyOrder.profit ? `+${r.historyOrder.profit}${unit}<small>${pct(r.historyOrder.profit, r.historyOrder.buy)}</small>` : "—"}</td><td>${fmt(r.volume)}</td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
+          `<tr data-id="${r.id}"><td>${i + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${r.q}</td><td class="range">${bounds(r.historyLow, r.historyHigh)}</td><td class="vwap" title="24h hourly VWAP range per unit · ${bounds(r.dayVWAP.low, r.dayVWAP.high)} · ${r.dayVWAP.hours}/24 hours">${fmt(r.latestVWAP)}${unit}</td><td class="orders">${r.buy}${unit} <span class="faint">→</span> ${r.sell}${unit}</td><td class="latest"><strong>+${r.profit}${unit}</strong><small>${pct(r.profit, r.buy)}</small></td><td class="historical" title="Same quantity · ${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit}">${r.historyOrder.profit ? `+${r.historyOrder.profit}${unit}<small>${pct(r.historyOrder.profit, r.historyOrder.buy)}</small>` : "—"}</td><td>${fmt(r.volume)}</td><td>${fmt(r.gold)}</td><td><span class="eff">${r.eff.toFixed(2)}</span></td><td class="agreement" title="${
+            comparison
+              .agreement(r.id)
+              .map((k) => labels[k])
+              .join(", ") || "No detrended top-ten appearances"
+          }"><b>${comparison.agreement(r.id).length}/3</b></td><td><div class="trend ${r.trend < 0 ? "down" : "up"}">${plot(r)}<span>${r.trend === null ? "—" : (r.trend >= 0 ? "+" : "") + r.trend.toFixed(1) + "%"}</span></div></td></tr>`,
       )
       .join("") ||
-    `<tr><td colspan="12">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
+    `<tr><td colspan="13">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : !current.models[settings.model].length ? "Insufficient history for this model. Check saved hours or choose another model." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
 function explore(reset = true) {
@@ -338,6 +354,20 @@ document.querySelectorAll("[data-view]").forEach(
       changeWindow(b.dataset.view);
     }),
 );
+function modelDetails(item) {
+  if (!comparison) return "";
+  if ($("shortCategory").value && item.category !== $("shortCategory").value)
+    return "<p>Clear the shortlist category to compare ranks for this item.</p>";
+  const lines = Object.entries(labels)
+    .map(([key, name]) => {
+      const entry = comparison.positions[key].get(item.id);
+      const r = entry?.row;
+      const available = current.models[key].some((i) => i.id === item.id);
+      return `<div class="modelLine ${settings.model === key ? "chosen" : ""}"><span>${name}</span><b>${entry ? "#" + entry.rank : "—"}</b><span>${r ? `×${r.q} · ${r.buy}${unit} → ${r.sell}${unit}` : available ? "No eligible lot" : "Insufficient history"}</span></div>`;
+    })
+    .join("");
+  return `<h3>Model agreement · ${comparison.agreement(item.id).length}/3</h3>${lines}<p class="muted">Agreement counts top-ten ranks in the first three lists. Latest hourly extremes is shown for comparison.</p>`;
+}
 function detail(id) {
   $("content").oninput = null;
   const item = catalog.get(id);
@@ -382,9 +412,9 @@ function detail(id) {
  <p class="muted">This range shows how the average traded price moved. It cannot measure the gap between simultaneous buy and sell orders.</p>
  <p>Raw low–high per unit · <b>${bounds(r.historyLow, r.historyHigh)}</b> over ${r.saved} saved hours${view === "24" ? "" : `<br>Selected window VWAP range / unit · <b>${bounds(r.averageLow, r.averageHigh)}</b>`}</p>
  ${r.repeatedBounds ? "<p><b>Identical extremes in every reported hour.</b> Even a few small trades can set these bounds. The data cannot show how much traded at either price.</p>" : ""}
- ${r.parts ? `<p><b>Latest hour · ×${r.q}</b> · ${r.buy}${unit} → ${r.sell}${unit} · +${r.profit}${unit} (${pct(r.profit, r.buy)})<br><b>Historical profit · ${view === "max" ? "All saved" : view + "h"}</b> · ${r.historyOrder.profit ? `${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit} · +${r.historyOrder.profit}${unit} (${pct(r.historyOrder.profit, r.historyOrder.buy)})` : "No positive spread at this quantity"} · Comparison only</p>` : ""}
- ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Score ${r.score.toFixed(1)}/100 · Latest hour profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Gold efficiency ${r.parts.gold.toFixed(1)}</p>` : ""}
- <h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
+ ${r.parts ? `<p><b>${labels[settings.model]} · ×${r.q}</b> · ${r.buy}${unit} → ${r.sell}${unit} · +${r.profit}${unit} (${pct(r.profit, r.buy)})<br><b>Historical profit · ${view === "max" ? "All saved" : view + "h"}</b> · ${r.historyOrder.profit ? `${r.historyOrder.buy}${unit} → ${r.historyOrder.sell}${unit} · +${r.historyOrder.profit}${unit} (${pct(r.historyOrder.profit, r.historyOrder.buy)})` : "No positive spread at this quantity"} · Comparison only</p>` : ""}
+ ${r.parts && settings.sort === "weighted" ? `<p id="scoreNote">Score ${r.score.toFixed(1)}/100 · Model profit ${r.parts.profit.toFixed(1)} · Volume ${r.parts.volume.toFixed(1)} · Gold efficiency ${r.parts.gold.toFixed(1)}</p>` : ""}
+ ${modelDetails(r)}<h3>Latest active hour</h3><div class="stats"><span>Average <b>${fmt(p.m)}${unit}</b></span><span>Raw range <b>${bounds(p.l, p.h)}</b></span><span>Units traded <b>${fmt(p.q)}</b></span><span>Item stock <b>${fmt(p.smin)}–${fmt(p.smax)}</b></span><span>Currency stock <b>${fmt(p.bmin)}–${fmt(p.bmax)}${unit}</b></span><span>Gold per item <b>${item.gold ? fmt(item.gold) : "Unknown"}</b></span></div>
  <h3>Check your in-game orders</h3><p>Enter totals for the same quantity on both legs. Historical ranges can include price moves and isolated trades.</p>
  <div class="pair">${field("qty", "Units", r.q || 1)}${field("buy", "Buy (" + unit + ")", r.buy || Math.max(1, Math.ceil(r.low)))}${field("sell", "Sell (" + unit + ")", r.sell || Math.max(1, Math.floor(r.high)))}</div>
  ${field("extra", "Extra gold spent on cancelled orders", 0)}<div id="calc"></div>
@@ -425,11 +455,14 @@ for (const el of [$("list"), $("all")])
 $("how").onclick = () =>
   modal(`<h2>How the shortlist works</h2>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
-<h3>Prices per unit</h3><p>Low–high uses raw extremes from the selected history window. Latest VWAP divides total settlement currency traded by total item units traded in the final saved hour. Item details show the lowest and highest hourly VWAP in the last 24 hours, skipping missing or inactive hours. These comparisons do not affect ranking.</p>
-<h3>Latest saved hour</h3><p>All rankings use the final saved hour alone. We divide currency traded by units traded, clip that hour’s low and high to ±35% around this average and move 10% inside each end of the resulting range. We round inward to whole orbs. Missing or flat ranges give no proposal. The timestamp shows the actual saved interval, which can be stale.</p>
+<h3>Prices per unit</h3><p>Low–high uses raw extremes from the selected history window. Latest VWAP divides total settlement currency traded by total item units traded in the final saved hour. Item details show the lowest and highest hourly VWAP in the last 24 hours, skipping missing or inactive hours. The selected display window does not change the ranking.</p>
+<h3>Pricing models</h3><p><b>3h detrended</b> (default) and <b>5h detrended</b> compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.</p>
+<p><b>6-day baseline</b> takes the median 3h detrended width from the six preceding 24-hour blocks, excluding the latest day. At least three valid blocks are required. <b>Latest hourly extremes</b> clips the last hour’s reported range to ±35% around its VWAP.</p>
+<p>All models move 10% inside each end, rounding inward to whole orbs. These are price variation estimates. They cannot establish a live bid–ask spread. The history tabs only change comparisons and charts.</p>
+<h3>Model agreement</h3><p>One point each for a top-ten place in the 3h, 5h and baseline lists under the same sort, category, limits and weights. The latest extremes list is shown separately. Agreement does not affect scores. The models share data and may choose different lots.</p>
 <p>We test quantities up to 10% of that hour’s units traded (minimum one, maximum 1,000), within your balance and gold limits. Profit is the sell total minus the buy total. ROI divides profit by the buy total. Gold efficiency is this profit per 1,000 gold.</p>
-<h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Historical figures, trends and range coverage never change eligibility, lot size or rank.</p>
-<h3>Weighted ranking</h3><p>Defaults are 50% latest hour profit, 38% volume and 12% gold efficiency. Each earns its weight times x/(x + midpoint). Midpoints are a quarter of your trade cap (at least one orb), 60 lots per hour and profit worth 10% of gold spent at the settlement item's gold fee. Other sorts use only the chosen metric. Turnover divides profit by the time implied by hourly volume.</p>
+<h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Changing the display window does not affect the model inputs.</p>
+<h3>Weighted ranking</h3><p>Defaults are 50% model profit, 38% volume and 12% gold efficiency. Each earns its weight times x/(x + midpoint). Midpoints are a quarter of your trade cap (at least one orb), 60 lots per hour and profit worth 10% of gold spent at the settlement item's gold fee. Other sorts use only the chosen metric. Turnover divides profit by the time implied by hourly volume.</p>
 <h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
 async function changeWindow(next, store = historyStore) {
   if (!store) return;

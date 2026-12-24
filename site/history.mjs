@@ -18,7 +18,8 @@ export async function openHistory(version = "") {
     ).json();
   }
   async function windowData(view) {
-    const first = view === "max" ? START : index.end - Number(view) * HOUR;
+    const first =
+      view === "max" ? START : index.end - Math.max(168, Number(view)) * HOUR;
     const hours = {};
     const relevant = Object.entries(index.hours).filter(
       ([t]) => t >= first && t < index.end,
