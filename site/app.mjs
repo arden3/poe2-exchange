@@ -475,10 +475,15 @@ $("max").textContent =
 read().catch(() => {
   $("stamp").textContent = "Unable to load saved history. Please reload.";
 });
+import { vaultId, savedMode, canSave, seal, unlock } from "./vault.mjs";
 let expiryTimer;
 function showOwner(state) {
   clearTimeout(expiryTimer);
-  $("access").textContent = state.expires ? "Owner connected" : "Owner access";
+  $("access").textContent = state.expires
+    ? "Owner connected"
+    : savedMode()
+      ? "Unlock owner"
+      : "Owner access";
   if (state.expires)
     expiryTimer = setTimeout(
       () => showOwner({}),
@@ -494,60 +499,152 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) restored = restoreOwner();
 });
 window.addEventListener("pagehide", () => {
-  if ($("key")) $("key").value = "";
+  for (const id of ["key", "phrase", "repeat"]) if ($(id)) $(id).value = "";
 });
 async function access(span) {
   await restored;
   const state = await owner({ action: "state" });
   showOwner(state);
+  const mode = savedMode();
+  const forget = mode ? '<button id="forget">Forget saved token</button>' : "";
+  const phrase =
+    '<label>Passphrase<input type="password" id="phrase" required autocomplete="off"></label>';
+  const manual = `<p>Or <a href="${workflow}" target="_blank" rel="noopener">run the workflow on GitHub ↗</a> with <b>${GAME}</b> and <b>${span || "24"}</b>.</p>`;
+  const title = span
+    ? "Update " + (span === "max" ? "league history" : span + "h")
+    : "Owner access";
   if (state.expires) {
     modal(
-      `<h2>Owner access</h2><p>${state.remembered ? "Remembered for both games in this tab" : "Connected for this page only"}. Expires by ${new Date(state.expires).toLocaleTimeString()}. GitHub checks permissions when you update.</p><button id="clear">Disconnect</button>`,
+      `<h2>Owner access</h2><p>Session ends by ${new Date(state.expires).toLocaleTimeString()}.${mode ? " Locking keeps your encrypted token in this browser." : " Disconnect to clear this session."}</p><button id="clear">${mode ? "Lock" : "Disconnect"}</button> ${forget}`,
     );
-    $("clear").onclick = async () => {
-      try {
-        showOwner(await owner({ action: "clear" }));
-        message("Disconnected.");
-      } catch (e) {
-        message(e.message);
-      }
-      $("dialog").close();
+    $("clear").onclick = () => end(false);
+  } else if (mode) {
+    modal(`<h2>${title}</h2><p>${mode === "invalid" ? "The saved record is unreadable. Forget it to connect again." : mode === "phrase" ? "Enter your Orb Ledger passphrase." : "Confirm with the passkey you used to save your token."} Access lasts up to eight hours.</p>
+    ${mode === "phrase" ? phrase : ""}
+    <p id="problem" role="alert"></p>
+    ${mode !== "invalid" ? `<button class="primary" id="unlock">${span ? "Unlock and update" : "Unlock"}</button>` : ""} ${forget}
+    <p class="muted">Expired or replaced your GitHub token? Forget the saved copy to enter a new one.</p>${manual}`);
+    if ($("unlock")) $("unlock").onclick = () => connect(mode, true);
+  } else {
+    modal(`<h2>${title}</h2>
+    <p>Use a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> limited to <b>poe2-exchange</b> with Actions read and write.</p>
+    <label>Fine-grained token<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <label>Remember access<select id="retention"><option value="page">This page only</option>
+    ${canRemember() ? '<option value="tab">This tab · up to 8 hours</option>' : ""}
+    ${canSave() && window.PublicKeyCredential ? '<option value="passkey">This browser · unlock with a passkey</option>' : ""}
+    ${canSave() ? '<option value="phrase">This browser · unlock with a passphrase</option>' : ""}</select></label>
+    <div id="guidance"></div><p id="problem" role="alert"></p>
+    <button id="connect" class="primary">${span ? "Connect and update" : "Connect"}</button>${manual}`);
+    $("retention").onchange = () => {
+      const choice = $("retention").value;
+      $("guidance").innerHTML =
+        choice === "page"
+          ? "<p>Reloading or switching games clears access.</p>"
+          : choice === "tab"
+            ? "<p>In memory across reloads and game switches. The browser may end the session early.</p>"
+            : `<p>Save encrypted in this browser for both games. Unlock after restart or after eight hours. Use only on a trusted device. Keep a backup in your password manager.</p>${choice === "passkey" ? "<p>Create a passkey and confirm it to test encryption. Some providers do not support this feature.</p>" : `<p>Use a unique passphrase of at least 16 characters, ideally five random words. It cannot be recovered.</p>${phrase}<label>Confirm passphrase<input id="repeat" type="password" autocomplete="off"></label>`}`;
     };
-    return;
+    $("retention").onchange();
+    $("connect").onclick = () => connect($("retention").value, false);
   }
-  modal(`<h2>${span ? "Update " + (span === "max" ? "league history" : span + "h") : "Owner access"}</h2>
- <p>Use <a href="${workflow}" target="_blank" rel="noopener">Run workflow on GitHub ↗</a> for a token-free update. Select <b>${GAME}</b> and <b>${span || "24"}</b>, then reload after deployment.</p>
- <h3>One-click updates</h3><p>Use a short-lived <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a> restricted to <b>poe2-exchange</b> with Actions read and write.</p>
- <label>Fine-grained token<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label>
- ${canRemember() ? '<label class="remember"><input type="checkbox" id="remember"> Remember in this tab for up to 8 hours</label><p>Refresh or switch games in this tab. The token stays in memory and goes only to GitHub. Your browser may end the session early. Use only on a trusted device. Disconnect to forget it.</p>' : "<p>This browser supports page-only access.</p>"}
- <p class="muted">By default, reloading or switching games clears access.</p>
- <button id="connect" class="primary">${span ? "Connect and update" : "Connect"}</button>`);
-  $("connect").onclick = async () => {
-    const key = $("key").value.trim();
-    $("key").setCustomValidity(
-      /^github_pat_[a-zA-Z0-9_]+$/.test(key)
-        ? ""
-        : "Use a fine-grained token for this repository.",
-    );
-    if (!$("key").reportValidity()) return;
-    const remember = !!$("remember")?.checked;
-    $("key").value = "";
+  if ($("forget")) $("forget").onclick = () => end(true);
+  async function end(remove) {
+    if (
+      remove &&
+      !confirm(
+        "Delete the saved token for both games in this browser? This does not revoke it on GitHub or delete a passkey.",
+      )
+    )
+      return;
+    try {
+      if (remove) localStorage.removeItem(vaultId);
+      showOwner(await owner({ action: "clear" }));
+      message(
+        remove
+          ? "Saved token removed."
+          : mode
+            ? "Owner session locked."
+            : "Disconnected.",
+      );
+    } catch (e) {
+      message(e.message);
+    }
+    $("dialog").close();
+  }
+  async function connect(choice, existing) {
+    const action = $(existing ? "unlock" : "connect"),
+      problem = $("problem");
+    const persistent = ["passkey", "phrase"].includes(choice);
+    let key = $("key")?.value.trim();
+    const password = $("phrase")?.value || "";
+    if (!existing && !/^github_pat_[a-zA-Z0-9_]+$/.test(key))
+      return (problem.textContent = "Enter a fine-grained GitHub token.");
+    if (
+      choice === "phrase" &&
+      !existing &&
+      (password.trim().length < 16 || password !== $("repeat").value)
+    )
+      return (problem.textContent =
+        "Enter matching passphrases of at least 16 characters.");
+    action.disabled = true;
+    if ($("retention")) $("retention").disabled = true;
+    problem.textContent = "Connecting…";
+    try {
+      if (existing) {
+        const raw = localStorage.getItem(vaultId);
+        key = await unlock(raw, password);
+        if (raw !== localStorage.getItem(vaultId)) throw Error();
+      } else if (persistent) {
+        const record = await seal(key, choice, password);
+        if (!action.isConnected || !$("dialog").open) return;
+        if (localStorage.getItem(vaultId)) throw Error();
+        localStorage.setItem(vaultId, record);
+      }
+      if (!action.isConnected || !$("dialog").open) return;
+    } catch {
+      problem.textContent =
+        choice === "passkey"
+          ? "Passkey cancelled or encryption unavailable. Try a compatible passkey provider or a passphrase."
+          : existing
+            ? "Could not unlock. Check the passphrase."
+            : "Could not save. Check browser storage and try again.";
+      action.disabled = false;
+      if ($("retention")) $("retention").disabled = false;
+      return;
+    }
+    for (const id of ["key", "phrase", "repeat"]) if ($(id)) $(id).value = "";
     $("dialog").close();
     try {
-      const result = await owner({ action: "connect", key, remember });
+      const remember = canRemember() && (choice === "tab" || persistent);
+      let result;
+      try {
+        result = await owner({ action: "connect", key, remember });
+      } catch (e) {
+        if (!persistent) throw e;
+        result = await owner({ action: "connect", key, remember: false });
+      }
       showOwner(result);
       if (span) update(span);
       else
         message(
-          remember
-            ? "Owner session enabled for both games in this tab."
-            : "Connected for this page only.",
+          persistent
+            ? "Owner unlocked. GitHub checks access when you update."
+            : remember
+              ? "Owner session enabled for both games in this tab."
+              : "Connected for this page only.",
         );
     } catch (e) {
       message(e.message);
     }
-  };
+  }
 }
+window.addEventListener("storage", async (e) => {
+  if (e.key === vaultId && e.newValue === null) {
+    showOwner(await owner({ action: "clear" }));
+    $("dialog").close();
+    message("Saved token removed in another tab.");
+  }
+});
 $("access").onclick = () => access().catch((e) => message(e.message));
 async function update(span) {
   syncButtons.forEach((b) => (b.disabled = true));
