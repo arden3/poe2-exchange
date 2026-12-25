@@ -63,47 +63,85 @@
           </div>
           <form id="filters">
             <label>Pricing model<select id="model"></select></label>
-            <label
-              >Trading currency<select id="base">
-                <option value="0">Chaos Orb</option>
-                <option value="1">Divine Orb</option>
-                <option value="2">Exalted Orb</option>
-              </select></label
-            >
-            <label
-              >Available balance<input
-                type="number"
-                id="balance"
-                min="1"
-                max="1000000"
-                value="50"
-            /></label>
-            <label class="slider"
-              >Per trade <output id="percent"></output
-              ><input type="range" id="share" min="1" max="100" value="20"
-            /></label>
-            <div id="cap"></div>
-            <label
-              >Gold budget per cycle<input
-                type="number"
-                id="gold"
-                min="1"
-                value="30000"
-            /></label>
-            <label
-              >Min. units per hour<input
-                type="number"
-                id="minVolume"
-                min="0"
-                value="30"
-            /></label>
-            <label
-              >Min. profit per cycle<input
-                type="number"
-                id="minProfit"
-                min="1"
-                value="1"
-            /></label>
+            <fieldset id="makerLimits">
+              <label
+                >Max. gold per divine<input
+                  type="number"
+                  id="maxGoldDiv"
+                  min="1"
+                  step="1"
+                  required
+              /></label>
+              <label
+                >Min. sale margin (%)<input
+                  type="number"
+                  id="minMargin"
+                  min="0"
+                  max="99.99"
+                  step="any"
+                  required
+              /></label>
+              <label
+                >Max. order (divines)<input
+                  type="number"
+                  id="maxInvestment"
+                  min="0.000001"
+                  step="any"
+                  required
+              /></label>
+              <label
+                >Min. turnover (units/h)<input
+                  type="number"
+                  id="minTurnover"
+                  min="0"
+                  step="any"
+                  required
+              /></label>
+              <div id="equivalent"></div>
+            </fieldset>
+            <fieldset id="singleLimits" hidden disabled>
+              <label
+                >Trading currency<select id="base">
+                  <option value="0">Chaos Orb</option>
+                  <option value="1">Divine Orb</option>
+                  <option value="2">Exalted Orb</option>
+                </select></label
+              >
+              <label
+                >Available balance<input
+                  type="number"
+                  id="balance"
+                  min="1"
+                  max="1000000"
+                  value="50"
+              /></label>
+              <label class="slider"
+                >Per trade <output id="percent"></output
+                ><input type="range" id="share" min="1" max="100" value="20"
+              /></label>
+              <div id="cap"></div>
+              <label
+                >Gold budget per cycle<input
+                  type="number"
+                  id="gold"
+                  min="1"
+                  value="30000"
+              /></label>
+              <label
+                >Min. units per hour<input
+                  type="number"
+                  id="minVolume"
+                  min="0"
+                  value="30"
+              /></label>
+              <label
+                >Min. profit per cycle<input
+                  type="number"
+                  id="minProfit"
+                  min="1"
+                  value="1"
+              /></label>
+            </fieldset>
           </form>
           <div class="tip">
             <strong>Before placing an order</strong>Check both sides in-game.
@@ -137,12 +175,42 @@
               ><button id="resetWeights" class="link">Reset weights</button>
             </div>
           </section>
-          <div class="range-note">
+          <div class="range-note" id="singleNote">
             Low–high and VWAP are per unit. Orders and profit are lot totals.
             Agreement counts top-ten appearances across the 3h, 5h and baseline
             models. Check live quotes before trading.
           </div>
-          <div class="scroll">
+          <div id="makerNote" class="range-note"></div>
+          <div class="scroll" id="makerResults">
+            <table class="makerTable">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Item</th>
+                  <th>Currency</th>
+                  <th>Buy → Sell</th>
+                  <th>Profit</th>
+                  <th title="Profit divided by sale price">Margin</th>
+                  <th
+                    title="Estimated gold spent per divine of profit, including conversion"
+                  >
+                    Gold / div
+                  </th>
+                  <th title="Completed cycles per divine of profit">
+                    Trades / div
+                  </th>
+                  <th title="Lower of the latest hour and six-hour median">
+                    Units/h
+                  </th>
+                  <th title="Hours spanning both targets in the last six">
+                    Range hits
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="makerRows"></tbody>
+            </table>
+          </div>
+          <div class="scroll" id="singleResults">
             <table>
               <thead>
                 <tr>
@@ -192,7 +260,11 @@
       </div>
       <section class="card explorer" id="explorer" hidden>
         <div class="row">
-          <h2>Exchange catalogue</h2>
+          <h2 id="catalogueTitle">Exchange catalogue</h2>
+          <select id="pairScope" aria-label="Pair eligibility" hidden>
+            <option value="eligible">Eligible pairs</option>
+            <option value="all">All pairs · 24h</option>
+          </select>
           <select id="category" aria-label="Category">
             <option value="">All categories</option>
           </select>

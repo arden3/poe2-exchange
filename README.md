@@ -4,9 +4,17 @@
 
 ## Ranking and historical ranges
 
-The **Pricing model** selector defaults to **3h detrended**. Each game remembers its selection separately. Every proposal requires trades in the latest saved hour.
+**Gold-efficient market making** is the default. Each game remembers its own selection. The scanner checks both directions of every pair traded in the last 24 saved hours. It proposes buying and reselling one unit for whole amounts of the same payment currency. Pricing requires known gold fees and a direct divine conversion with at least 30 divines traded in the latest hour, unless paying in divines.
 
-**3h detrended** (default) and **5h detrended** compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.
+Both games start at 240,000 gold per divine of profit and 0.55 divine per order. PoE 2 starts at 27% minimum sale margin and 60 units/hour, PoE 1 at 20% and 30 units/hour. All four limits are adjustable. Sale margin divides profit by sale proceeds. Turnover uses the lower of latest volume and median active hourly volume over six hours.
+
+Both targets must fit inside the last three hourly ranges around each hour’s VWAP. At least four of the last six hours must span both targets. PoE 2 also screens out tiny trades relative to the limits. Ranking rewards divine profit per cycle relative to gold per divine, turnover up to 400 units/hour, repeat coverage over six and 24 hours and margins near 32%. Executions at different times cannot confirm a simultaneous spread or fill time.
+
+Gold includes both received amounts and conversion of profits to divines. PoE 2 applies a provisional 1.9× adjustment based on one reported Perfect Jeweller’s Orb benchmark. Check actual combined fees in the pair calculator before trading.
+
+### Other pricing models
+
+**3h detrended** and **5h detrended** compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.
 
 **6-day baseline** takes the median 3h detrended width from the six preceding 24-hour blocks, excluding the latest day. At least three valid blocks are required. **Latest hourly extremes** clips the last hour’s reported range to ±35% around its VWAP.
 

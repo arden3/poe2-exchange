@@ -10,7 +10,14 @@ import {
   rebalance,
 } from "./model.mjs";
 import { labels, prepareModels, compare } from "./models.mjs";
-let comparison;
+import {
+  scanPairs,
+  rankPairs,
+  economics,
+  makerDefaults,
+  allowance,
+} from "./maker.mjs";
+let comparison, scan, eligiblePairs;
 const $ = (id) => document.getElementById(id);
 const repo = "arden3/poe2-exchange",
   workflow = "https://github.com/" + repo + "/actions/workflows/update.yml";
@@ -91,7 +98,15 @@ function bounds(lo, hi) {
   return lo == null ? "—" : fmt(lo) + "–" + fmt(hi) + unit;
 }
 const pct = (n, total) => fmt(Math.round((n * 1000) / total) / 10) + "%";
-const idList = ["balance", "share", "gold", "minVolume", "minProfit", "base"];
+const idList = [
+  "balance",
+  "share",
+  "gold",
+  "minVolume",
+  "minProfit",
+  "base",
+  ...Object.keys(makerDefaults),
+];
 let amounts = [50, 10, 100],
   historyStore,
   ranked = [],
@@ -122,8 +137,13 @@ function resetWeights() {
   draw();
 }
 function setupFilters() {
+  $("model").add(
+    new Option("Gold-efficient market making", "maker", true, true),
+  );
   for (const [key, name] of Object.entries(labels))
-    $("model").add(new Option(name, key, key === "three", key === "three"));
+    $("model").add(new Option(name, key));
+  for (const [key, value] of Object.entries(makerDefaults))
+    $(key).defaultValue = value;
   for (const [key, title] of Object.entries(titles)) {
     const label = document.createElement("label");
     label.innerHTML = `${title}<output id="out-${key}"></output><input type="range" min="0" max="100" step="1" aria-label="${title} weight" id="w-${key}">`;
@@ -162,7 +182,8 @@ try {
   if (saved) {
     for (const id of idList)
       if (Number.isFinite(saved[id])) $(id).value = saved[id];
-    if (Object.hasOwn(labels, saved.model)) $("model").value = saved.model;
+    if (saved.makerVersion === 1 && Object.hasOwn(labels, saved.model))
+      $("model").value = saved.model;
     mix = restoreWeights(saved.mix);
     amounts = saved.amounts || amounts;
     amounts[2] ??= 100;
@@ -177,7 +198,19 @@ function draw() {
   settings.sort = $("sort").value;
   settings.model = $("model").value;
   settings.mix = mix;
-  $("weights").hidden = settings.sort !== "weighted";
+  const maker = settings.model === "maker";
+  settings.makerVersion = 1;
+  $("singleLimits").disabled = $("singleLimits").hidden = maker;
+  $("makerLimits").disabled = $("makerLimits").hidden = !maker;
+  for (const id of ["sort", "singleResults", "singleNote", "scope"])
+    $(id).hidden = maker;
+  for (const id of ["makerResults", "makerNote", "pairScope"])
+    $(id).hidden = !maker;
+  $("catalogueTitle").textContent = maker
+    ? "Pair catalogue"
+    : "Exchange catalogue";
+  $("search").placeholder = maker ? "Find item or currency" : "Find an item";
+  $("weights").hidden = maker || settings.sort !== "weighted";
   amounts[settings.base] = settings.balance;
   try {
     localStorage.setItem(
@@ -198,6 +231,7 @@ function draw() {
     b.classList.toggle("active", b.dataset.view === view);
     b.setAttribute("aria-pressed", b.dataset.view === view);
   });
+  if (maker) return drawMaker();
   if (!current || scopeBase !== settings.base) {
     current = markets(db, settings.base, view);
     current.models = prepareModels(db, settings.base, current.items);
@@ -237,9 +271,135 @@ function draw() {
     `<tr><td colspan="13">${!cap ? "Increase your balance or per-trade share to allow one whole orb." : !current.models[settings.model].length ? "Insufficient history for this model. Check saved hours or choose another model." : "No matching orders. Check the limits or explore all items."}</td></tr>`;
   explore();
 }
+const currencyName = (base) => catalog.get(base).name;
+function drawMaker() {
+  scan ??= scanPairs(db);
+  const valid = $("filters").checkValidity();
+  const category = $("shortCategory").value;
+  ranked = valid ? rankPairs(scan, settings) : [];
+  eligiblePairs = new Map(
+    ranked.map((r, i) => [r.base + "|" + r.id, { ...r, position: i + 1 }]),
+  );
+  const filtered = ranked.filter((r) => !category || category === r.category);
+  const equiv = [0, 2]
+    .map((n) =>
+      scan.rates.get(baseId(n))
+        ? fmt(settings.maxInvestment * scan.rates.get(baseId(n))) + suffix(n)
+        : "",
+    )
+    .filter(Boolean);
+  $("equivalent").textContent = valid
+    ? "Order cap ≈ " +
+      (equiv.join(" or ") || fmt(settings.maxInvestment) + " div")
+    : "Check the four limits.";
+  $("summary").textContent =
+    fmt(scan.count) +
+    " pairs scanned both ways · " +
+    filtered.length +
+    " eligible · Single-item orders";
+  $("makerNote").textContent =
+    "Targets use the last 24 saved hours. Range hits show how often both prices occurred within an hourly range. " +
+    (allowance > 1 ? "Gold/div includes a 1.9× safety factor. " : "") +
+    "Select a pair to test live prices.";
+  $("makerRows").innerHTML =
+    filtered
+      .slice(0, 10)
+      .map(
+        (r, n) => `<tr data-id="${r.id}" data-base="${r.base}">
+  <td>${n + 1}</td><td><button>${icon(r.id)}${r.name}</button></td><td>${currencyName(r.base)}</td>
+  <td>${fmt(r.buy)} → ${fmt(r.sell)}</td><td><strong>+${fmt(r.profit)}</strong></td>
+  <td>${pct(r.profit, r.sell)}</td><td><b class="eff">${fmt(Math.ceil(r.goldDiv))}</b></td>
+  <td>${fmt(r.cycles)}</td><td>${fmt(r.volume)}</td><td>${r.six}/6</td></tr>`,
+      )
+      .join("") ||
+    `<tr><td colspan="10">${valid ? "No pairs qualify. Try a lower margin or turnover, or raise the order or gold limit." : "Complete all four trade limits with valid numbers."}</td></tr>`;
+  explore();
+}
+function exploreMaker() {
+  if (!scan) return;
+  const text = $("search").value.trim().toLowerCase(),
+    cat = $("category").value;
+  const entries = (
+    $("pairScope").value === "eligible"
+      ? [...eligiblePairs.values()]
+      : [...scan.pairs.values()]
+  ).filter((r) => {
+    const item = catalog.get(r.id);
+    return (
+      (!cat || cat === item.category) &&
+      (!text ||
+        (item.name + " " + currencyName(r.base)).toLowerCase().includes(text))
+    );
+  });
+  const pages = Math.max(1, Math.ceil(entries.length / 24));
+  page = Math.min(page, pages - 1);
+  $("count").textContent =
+    fmt(entries.length) + " directed pairs · item priced in the named currency";
+  $("all").innerHTML =
+    entries
+      .slice(page * 24, page * 24 + 24)
+      .map((r) => {
+        const item = catalog.get(r.id),
+          match = eligiblePairs.get(r.base + "|" + r.id);
+        return `<button data-id="${item.id}" data-base="${r.base}">${icon(item.id)}<span>${item.name}<small>in ${currencyName(r.base)}</small><small>${match ? `#${match.position} · ${match.buy} → ${match.sell} · ${fmt(Math.ceil(match.goldDiv))} gold/div` : "Outside shortlist limits or insufficient data"}</small></span></button>`;
+      })
+      .join("") || "No matching pairs.";
+  $("prev").disabled = page === 0;
+  $("next").disabled = page === pages - 1;
+  $("page").textContent = page + 1 + " / " + pages;
+}
+function makerDetail(id, base) {
+  const key = base + "|" + id,
+    r = eligiblePairs.get(key),
+    pair = scan.pairs.get(key),
+    fx = scan.rates.get(base);
+  const item = markets(db, base, view).items.find((i) => i.id === id);
+  if (!item) return;
+  const p = pair.hours[0],
+    currency = currencyName(base);
+  modal(`<div class="label">GOLD-EFFICIENT MARKET MAKING</div><h2>${item.name}</h2>
+ <p>One item priced in <b>${currency}</b> · ${fx ? fmt(fx) + " per divine" : "No liquid direct divine rate"}</p>
+ ${r ? `<div class="stats"><span>Buy → Sell <b>${r.buy} → ${r.sell}</b></span><span>Margin <b>${pct(r.profit, r.sell)}</b></span><span>Capital <b>${fmt(r.investment)} div</b></span><span>Trades per divine <b>${fmt(r.cycles)}</b></span><span>Range hits <b>${r.six}/6 · ${r.day}/24</b></span><span>Turnover <b>${fmt(r.volume)} units/h</b></span></div>` : "<p>No eligible proposal for this direction under the current limits.</p>"}
+ <p>Latest hourly VWAP · ${p ? fmt(p.m) + " · " + fmt(p.q) + " units traded" : "No trades"}<br>Raw low–high · ${item.historyLow === null ? "Unavailable" : fmt(item.historyLow) + "–" + fmt(item.historyHigh)} over ${item.saved} saved hours</p>
+ ${plot(item, true)}<div class="row muted"><span>${date(item.a[0].t)}</span><span>${date(item.a.at(-1).t)} UTC</span></div>
+ <h3>Check your in-game orders</h3><p>Enter prices in ${currency} for one item. Leave total gold blank to use the fee estimate.</p>
+ <div class="pair"><label>Buy<input id="buy" type="number" min="1" step="1" value="${r?.buy ?? ""}" required></label><label>Sell<input id="sell" type="number" min="1" step="1" value="${r?.sell ?? ""}" required></label></div>
+ <label>Actual gold for both orders, including cancellations<input id="paid" type="number" min="1" step="1" placeholder="Optional"></label>
+ <div id="calc" role="status"></div>
+ <p id="hitRate"></p><p class="muted">Hourly extremes can occur at different times. Turnover is market volume and cannot predict your fill time. Gold per divine includes the estimated conversion fee when applicable.</p>
+ <button id="flipPair" class="link">Inspect reverse direction</button>`);
+  function calc() {
+    const b = $("buy").valueAsNumber,
+      s = $("sell").valueAsNumber,
+      paid = $("paid").valueAsNumber;
+    $("hitRate").textContent = "";
+    if (["buy", "sell", "paid"].some((k) => !$(k).validity.valid) || !(s > b))
+      return ($("calc").textContent =
+        "Enter whole prices with sell above buy.");
+    const stat = economics(base, id, fx, b, s);
+    const cost =
+      paid && fx
+        ? (paid * fx) / (s - b) +
+          (base === baseId(1) ? 0 : catalog.get(baseId(1)).gold)
+        : stat?.goldDiv;
+    const raw =
+      stat && !paid
+        ? `<br>${fmt(stat.gold)} gold per cycle · ${fmt(Math.ceil(stat.rawGold))} gold/div before allowance`
+        : "";
+    $("calc").innerHTML =
+      `<strong>+${fmt(s - b)} · ${pct(s - b, s)} sale margin · ${pct(s - b, b)} ROI</strong>${raw}<br>${cost ? `<b>${fmt(Math.ceil(cost))} gold/div</b> · ${paid ? "Entered fees" : allowance > 1 ? "1.9× estimate" : "Estimated fees"} · ${cost <= settings.maxGoldDiv ? "Within gold limit" : "Above gold limit"}` : "Gold/div unavailable"}${fx && b / fx > settings.maxInvestment ? " · Above order cap" : ""}`;
+    $("hitRate").textContent =
+      "Range coverage · " + hits(item, 1, b, s) + "/" + item.saved + " hours";
+  }
+  $("flipPair").onclick = () => makerDetail(base, id);
+  $("content").oninput = calc;
+  calc();
+}
 function explore(reset = true) {
   if (reset) page = 0;
-  if (!current || $("explorer").hidden) return;
+  if ($("explorer").hidden || !settings) return;
+  if (settings.model === "maker") return exploreMaker();
+  if (!current) return;
   const query = $("search").value.trim().toLowerCase();
   const scope = $("scope").value;
   const active = new Map(current.items.map((item) => [item.id, item]));
@@ -321,6 +481,7 @@ function showCatalogue() {
   $("explorer").scrollIntoView({ block: "start" });
 }
 $("browse").onclick = $("catalogue").onclick = showCatalogue;
+$("pairScope").onchange = () => explore();
 $("search").oninput =
   $("category").onchange =
   $("scope").onchange =
@@ -346,6 +507,7 @@ $("reset").onclick = () => {
   $("filters").reset();
   $("sort").value = "weighted";
   $("shortCategory").value = "";
+  $("pairScope").value = "eligible";
   resetWeights();
 };
 document.querySelectorAll("[data-view]").forEach(
@@ -446,19 +608,25 @@ function detail(id) {
   calc();
   pairs();
 }
-for (const el of [$("list"), $("all")])
+for (const el of [$("list"), $("all"), $("makerRows")])
   el.onclick = (e) => {
     const r = e.target.closest("[data-id]");
-    if (r) detail(r.dataset.id);
+    if (r?.dataset.base) makerDetail(r.dataset.id, r.dataset.base);
+    else if (r) detail(r.dataset.id);
   };
 
 $("how").onclick = () =>
   modal(`<h2>How the shortlist works</h2>
 <h3>What you’re seeing</h3><p>Same-currency trades only. GGG reports completed hours, not a live order book. The hourly extremes may never have coexisted. Check both sides in-game before committing gold.</p>
-<h3>Prices per unit</h3><p>Low–high uses raw extremes from the selected history window. Latest VWAP divides total settlement currency traded by total item units traded in the final saved hour. Item details show the lowest and highest hourly VWAP in the last 24 hours, skipping missing or inactive hours. The selected display window does not change the ranking.</p>
-<h3>Pricing models</h3><p><b>3h detrended</b> (default) and <b>5h detrended</b> compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.</p>
+<h3>Prices per unit</h3><p>Low–high uses raw extremes from the selected history window. Latest VWAP divides total settlement currency traded by total item units traded in the final saved hour. Item details show the lowest and highest hourly VWAP in the last 24 hours, skipping missing or inactive hours. The selected display window changes the chart and raw extremes only.</p>
+<h3>Gold-efficient market making · default</h3>
+<p>Scan every pair traded in the last 24 saved hours in both directions. Each proposal buys and resells one item in the same currency. Comparing currencies requires a direct rate with at least 30 divines traded in the latest hour, or settlement in divines. We skip unknown fees. Your maximum order is measured in divine equivalents.</p>
+<p>Targets sit strictly inside each of the last three hourly ranges and bracket all three VWAPs. Start within 76–128% of the latest VWAP, aiming for no more than 35% sale margin or three percentage points above your minimum, whichever is higher. Require four matching hours out of six. Turnover uses the lower of the latest volume and the median of active hours over six hours.</p>
+<p>Sale margin is profit divided by the sale price. Gold per divine uses the fees on both orders times the number of cycles needed to earn one divine, plus the conversion fee if needed. PoE 2 multiplies that cost by 1.9 as a precaution based on one reported trade strategy. This is an assumption. Enter actual cycle fees to bypass it. PoE 1 uses the fee schedule directly.</p>
+<p>To avoid tiny trades, PoE 2 starts at 0.12 divine invested and 0.07 divine profit, reduced for tighter order caps or lower margin thresholds. Ranking rewards profit per cycle, turnover up to 400 units/h, recurring ranges over 6 and 24 hours, margins near 32% and lower gold costs. No automatic trades or updates.</p>
+<h3>Single-currency models</h3><p><b>3h detrended</b> and <b>5h detrended</b> compare each of the last 24 hourly log VWAPs to its centred moving average. We shorten windows at the day’s edges, skip windows with missing trades and require 12 usable deviations. The 10th to 90th percentile distance sets the width around the latest VWAP on a log scale.</p>
 <p><b>6-day baseline</b> takes the median 3h detrended width from the six preceding 24-hour blocks, excluding the latest day. At least three valid blocks are required. <b>Latest hourly extremes</b> clips the last hour’s reported range to ±35% around its VWAP.</p>
-<p>All models move 10% inside each end, rounding inward to whole orbs. These are price variation estimates. They cannot establish a live bid–ask spread. The history tabs only change comparisons and charts.</p>
+<p>These four models move 10% inside each end, rounding inward to whole orbs. These are price variation estimates. They cannot establish a live bid–ask spread. The history tabs only change comparisons and charts.</p>
 <h3>Model agreement</h3><p>One point each for a top-ten place in the 3h, 5h and baseline lists under the same sort, category, limits and weights. The latest extremes list is shown separately. Agreement does not affect scores. The models share data and may choose different lots.</p>
 <p>We test quantities up to 10% of that hour’s units traded (minimum one, maximum 1,000), within your balance and gold limits. Profit is the sell total minus the buy total. ROI divides profit by the buy total. Gold efficiency is this profit per 1,000 gold.</p>
 <h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Changing the display window does not affect the model inputs.</p>
@@ -474,6 +642,7 @@ async function changeWindow(next, store = historyStore) {
     view = next;
     db = loaded;
     current = null;
+    scan = null;
     historyStore = store;
     $("stamp").textContent =
       "Ranked hour · " +
