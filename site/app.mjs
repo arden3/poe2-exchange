@@ -632,6 +632,124 @@ $("how").onclick = () =>
 <h3>Historical profit · comparison only</h3><p>For the same quantity, the previous model applies median relative low and high offsets across the selected window to the median average price of the last three hours. It uses the same clipping and rounding rules. A dash means no positive historical spread. Low–high shows raw extremes for the window. Changing the display window does not affect the model inputs.</p>
 <h3>Weighted ranking</h3><p>Defaults are 50% model profit, 38% volume and 12% gold efficiency. Each earns its weight times x/(x + midpoint). Midpoints are a quarter of your trade cap (at least one orb), 60 lots per hour and profit worth 10% of gold spent at the settlement item's gold fee. Other sorts use only the chosen metric. Turnover divides profit by the time implied by hourly volume.</p>
 <h3>Coverage</h3><p>All reported pairs with completed trades are collected. ${[...catalog.values()].filter((x) => x.gold).length} named items have mapped gold costs. Unmapped IDs are visible but excluded from ranking. Select a trading currency to compare direct markets. For other settlement items, u means units of the selected item. The public database is shared. Trade limits stay in this browser. Analysis windows only read saved history. Updates require GitHub owner access.</p>`);
+// Index direct markets once, on first search. Each side has its own unit price.
+let priceIndex,
+  priceLimit = 50;
+const priceBases = [baseId(0), baseId(2), baseId(1)];
+function priceKey(text) {
+  return text
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+function indexPrices() {
+  const items = [...catalog.values()]
+    .map(({ id, name }) => ({
+      id,
+      name,
+      key: priceKey(name),
+      quotes: new Map(),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const quotes = new Map(items.map((item) => [item.id, item.quotes]));
+  const times = Object.keys(db.hours)
+    .map(Number)
+    .sort((a, b) => b - a);
+  for (const t of times) {
+    for (const [a, b, v, q] of db.hours[t]) {
+      const x = db.ids[a],
+        y = db.ids[b];
+      if (!(v > 0 && q > 0) || x === y || quotes.get(x).has(y)) continue;
+      quotes.get(x).set(y, { price: q / v, t });
+      quotes.get(y).set(x, { price: v / q, t });
+    }
+  }
+  return { items, hours: times.length };
+}
+function priceCell(quote, label) {
+  const when =
+    quote && (quote.t === db.end - HOUR ? "Latest hour" : date(quote.t));
+  return `<div><span class="priceUnit">${label}</span><strong>${quote ? fmt(quote.price) : "—"}</strong>${quote ? `<small title="${date(quote.t)} UTC">${when}</small>` : ""}</div>`;
+}
+function showPrices() {
+  if (!db || $("pricePage").hidden) return;
+  priceIndex ??= indexPrices();
+  const words = priceKey($("lookup").value).split(" ");
+  const matches = priceIndex.items.filter((item) =>
+    words.every((word) => item.key.includes(word)),
+  );
+  $("priceCount").textContent = matches.length
+    ? `${fmt(matches.length)} items · ${fmt(priceIndex.hours)} loaded hours · All trade limits ignored`
+    : "No matching items. Try a shorter name.";
+  $("priceList").innerHTML = matches
+    .slice(0, priceLimit)
+    .map(({ name, id, quotes }) => {
+      const other = [...quotes.keys()].filter(
+        (key) => !priceBases.includes(key),
+      );
+      return `<article class="priceRow"><div class="priceGrid">
+      <div class="pair">${icon(id)}<b>${name}</b></div>
+      ${priceBases.map((key, i) => priceCell(quotes.get(key), ["Chaos", "Exalted", "Divine"][i])).join("")}
+    </div>${other.length ? `<details><summary>${other.length} other market${other.length === 1 ? "" : "s"}</summary></details>` : ""}</article>`;
+    })
+    .join("");
+  $("priceList")
+    .querySelectorAll("article")
+    .forEach((row, i) => {
+      const details = row.querySelector("details");
+      if (!details) return;
+      details.ontoggle = () => {
+        if (!details.open || details.childElementCount > 1) return;
+        for (const [key, quote] of matches[i].quotes) {
+          if (priceBases.includes(key)) continue;
+          const line = document.createElement("div");
+          line.textContent =
+            fmt(quote.price) +
+            " " +
+            catalog.get(key).name +
+            " · " +
+            date(quote.t) +
+            " UTC";
+          details.append(line);
+        }
+      };
+    });
+  $("morePrices").hidden = matches.length <= priceLimit;
+}
+function routeLedger() {
+  const [page, params] = location.hash.split("?");
+  const prices = page === "#prices";
+  $("flipPage").hidden = prices;
+  $("pricePage").hidden = !prices;
+  $("pageTitle").textContent = prices ? "Price search" : "Flip shortlist";
+  $(prices ? "flipsTab" : "pricesTab").removeAttribute("aria-current");
+  $(prices ? "pricesTab" : "flipsTab").setAttribute("aria-current", "page");
+  if (prices) {
+    $("pricesTab").href = location.hash;
+    $("lookup").value = new URLSearchParams(params).get("q") || "";
+    priceLimit = 50;
+    showPrices();
+    $("lookup").focus({ preventScroll: true });
+  }
+}
+$("lookup").oninput = () => {
+  priceLimit = 50;
+  const q = $("lookup").value;
+  history.replaceState(
+    null,
+    "",
+    "#prices" + (q ? "?" + new URLSearchParams({ q }) : ""),
+  );
+  $("pricesTab").href = location.hash;
+  showPrices();
+};
+$("morePrices").onclick = () => {
+  priceLimit += 50;
+  showPrices();
+};
+window.addEventListener("hashchange", routeLedger);
+routeLedger();
 async function changeWindow(next, store = historyStore) {
   if (!store) return;
   const seq = ++loading;
@@ -641,11 +759,13 @@ async function changeWindow(next, store = historyStore) {
     if (seq !== loading) return;
     view = next;
     db = loaded;
+    priceIndex = null;
+    showPrices();
     current = null;
     scan = null;
     historyStore = store;
     $("stamp").textContent =
-      "Ranked hour · " +
+      "Latest saved hour · " +
       date(db.end - HOUR) +
       " – " +
       date(db.end) +

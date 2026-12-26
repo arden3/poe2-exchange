@@ -36,7 +36,7 @@
       <div class="heading">
         <div>
           <div class="label">CURRENCY EXCHANGE</div>
-          <h1>Flip shortlist</h1>
+          <h1 id="pageTitle">Flip shortlist</h1>
           <div id="stamp" role="status">Reading published history…</div>
         </div>
         <div class="actions">
@@ -53,6 +53,19 @@
         </div>
       </div>
       <div id="notice" role="status" hidden></div>
+      <nav class="ledgerTabs" aria-label="Exchange tools">
+        <a id="flipsTab" href="#flips" aria-current="page">Flip shortlist</a>
+        <a id="pricesTab" href="#prices">Price search</a>
+      </nav>
+      <section class="card priceSearch" id="pricePage" hidden>
+        <input id="lookup" type="search" aria-label="Search item names" placeholder="Search all items by name" autocomplete="off" />
+        <p class="muted" id="priceCount" role="status">Reading prices…</p>
+        <p class="muted">Prices are per item, averaged by volume in each pair’s last traded hour (UTC). Older quotes show the date. A dash means no direct trade in the loaded history. Live orders may differ.</p>
+        <div class="priceGrid priceHead"><b>Item</b><b>Chaos</b><b>Exalted</b><b>Divine</b></div>
+        <div id="priceList"></div>
+        <button id="morePrices" hidden>Show more items</button>
+      </section>
+      <div id="flipPage">
       <div class="layout">
         <aside class="card">
           <div class="row">
@@ -286,6 +299,7 @@
           ><button id="next">Next →</button>
         </div>
       </section>
+      </div>
       <footer>
         Based on
         <a
